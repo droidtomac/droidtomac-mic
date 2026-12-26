@@ -5,6 +5,8 @@ import com.droidtomac.mic.discovery.MdnsMacDiscovery
 import com.droidtomac.mic.model.DiscoveredMac
 import com.droidtomac.mic.model.EndpointValidator
 import com.droidtomac.mic.model.MacEndpointResolver
+import com.droidtomac.mic.model.MacSelectorDisplay
+import com.droidtomac.mic.model.StreamingSnapshot
 import com.droidtomac.mic.prefs.EndpointPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,17 +23,20 @@ class EndpointAndDiscoveryModelTest {
         displayName: String = "Sungbin's MacBook Pro",
         host: String = "192.168.1.42",
         port: Int = 51234,
+        macIdHex: String? = "11111111111111111111111111111111",
     ): DiscoveredMac = DiscoveredMac(
         serviceName = serviceName,
         displayName = displayName,
         host = host,
         port = port,
+        macIdHex = macIdHex,
     )
 
     @Test
-    fun parsesTxtRecordsFromProtocolSpec() {
+    fun parsesTxtRecordsIncludingMacIdFromProtocolSpec() {
         val attrs = mapOf(
             "v" to "1".toByteArray(),
+            "id" to "AABBCCDDEEFF00112233445566778899".toByteArray(),
             "sr" to "48000".toByteArray(),
             "ch" to "1".toByteArray(),
             "frame" to "480".toByteArray(),
@@ -44,6 +49,7 @@ class EndpointAndDiscoveryModelTest {
             txtAttributes = attrs,
         )
         assertEquals("Sungbin's MacBook Pro", mac.displayName)
+        assertEquals("aabbccddeeff00112233445566778899", mac.macIdHex)
         assertEquals("192.168.1.42:51234", mac.endpoint)
         assertEquals(48_000, mac.sampleRate)
         assertEquals(1, mac.channels)
@@ -54,6 +60,7 @@ class EndpointAndDiscoveryModelTest {
     @Test
     fun fallsBackToDefaultsWhenTxtMissingOrInvalid() {
         val attrs = mapOf(
+            "id" to "not-a-valid-hex".toByteArray(),
             "sr" to "not-a-number".toByteArray(),
             "ch" to "99".toByteArray(),
             "frame" to "9999".toByteArray(),
@@ -65,6 +72,7 @@ class EndpointAndDiscoveryModelTest {
             txtAttributes = attrs,
         )
         assertEquals("Studio Mac", mac.displayName)
+        assertNull(mac.macIdHex)
         assertEquals(48_000, mac.sampleRate)
         assertEquals(1, mac.channels)
         assertEquals(480, mac.frameSamples)
@@ -107,17 +115,163 @@ class EndpointAndDiscoveryModelTest {
     }
 
     @Test
-    fun autoSelectsFirstDiscoveredMacWhenTargetHostIsBlank() {
-        val first = sampleMac(serviceName = "MacA", displayName = "Alpha Mac", host = "192.168.1.10", port = 52001)
-        val second = sampleMac(serviceName = "MacB", displayName = "Beta Mac", host = "192.168.1.20", port = 52002)
+    fun autoSelectsSingleDiscoveredMacWhenTargetHostIsBlank() {
+        val single = sampleMac(serviceName = "MacA", displayName = "Alpha Mac", host = "192.168.1.10", port = 52001)
 
         val selected = MacEndpointResolver.resolveAutoSelection(
             currentHost = "   ",
             currentPort = "",
-            discoveredMacs = listOf(first, second),
+            discoveredMacs = listOf(single),
         )
 
-        assertEquals(first, selected)
+        assertEquals(single, selected)
+    }
+
+    @Test
+    fun leavesTwoOrMoreUntrustedMacsUnselectedUntilUserPicks() {
+        val first = sampleMac(
+            serviceName = "MacA",
+            displayName = "Alpha Mac",
+            host = "192.168.1.10",
+            port = 52001,
+            macIdHex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )
+        val second = sampleMac(
+            serviceName = "MacB",
+            displayName = "Beta Mac",
+            host = "192.168.1.20",
+            port = 52002,
+            macIdHex = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        )
+
+        val autoSelected = MacEndpointResolver.resolveAutoSelection(
+            currentHost = "",
+            currentPort = "",
+            discoveredMacs = listOf(first, second),
+            isTrusted = { false },
+        )
+        assertNull(autoSelected)
+
+        assertTrue(
+            MacEndpointResolver.shouldPromptMacSelection(
+                rawHost = "",
+                rawPort = "",
+                isManualEndpoint = false,
+                discoveredMacs = listOf(first, second),
+                isTrusted = { false },
+            ),
+        )
+
+        val connectTarget = MacEndpointResolver.resolveConnectTarget(
+            rawHost = "",
+            rawPort = "",
+            currentLabel = "",
+            discoveredMacs = listOf(first, second),
+            isTrusted = { false },
+        )
+        assertNull(connectTarget)
+
+        val selector = MacEndpointResolver.resolveSelectorDisplay(
+            snapshot = StreamingSnapshot(),
+            currentHost = "",
+            currentPort = "",
+            selectedMacLabel = "",
+            currentMacIdHex = null,
+            isManualEndpoint = false,
+            discoveredMacs = listOf(first, second),
+        )
+        assertEquals(MacSelectorDisplay.SelectPrompt(count = 2), selector)
+    }
+
+    @Test
+    fun autoSelectsTrustedMacEvenWhenMultipleMacsAreDiscovered() {
+        val untrusted = sampleMac(
+            serviceName = "MacA",
+            displayName = "Office Mac",
+            host = "192.168.1.10",
+            port = 52001,
+            macIdHex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )
+        val trusted = sampleMac(
+            serviceName = "MacB",
+            displayName = "My MacBook Pro",
+            host = "192.168.1.20",
+            port = 52002,
+            macIdHex = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        )
+        val isTrusted: (DiscoveredMac) -> Boolean = { it.macIdHex == trusted.macIdHex }
+
+        val selected = MacEndpointResolver.resolveAutoSelection(
+            currentHost = "",
+            currentPort = "",
+            discoveredMacs = listOf(untrusted, trusted),
+            isTrusted = isTrusted,
+        )
+        assertEquals(trusted, selected)
+
+        assertFalse(
+            MacEndpointResolver.shouldPromptMacSelection(
+                rawHost = "",
+                rawPort = "",
+                isManualEndpoint = false,
+                discoveredMacs = listOf(untrusted, trusted),
+                isTrusted = isTrusted,
+            ),
+        )
+
+        val connectTarget = MacEndpointResolver.resolveConnectTarget(
+            rawHost = "",
+            rawPort = "",
+            currentLabel = "",
+            discoveredMacs = listOf(untrusted, trusted),
+            isTrusted = isTrusted,
+        )
+        assertNotNull(connectTarget)
+        assertEquals(trusted.host, connectTarget!!.host)
+        assertEquals(trusted.port, connectTarget.port)
+        assertEquals(trusted.macIdHex, connectTarget.macIdHex)
+        assertEquals(trusted, connectTarget.autoSelectedMac)
+    }
+
+    @Test
+    fun formatsSelectorSuffixCountWhenSelectedAmongMultipleMacs() {
+        val macA = sampleMac(serviceName = "MacA", displayName = "Studio Mac", host = "192.168.1.10", port = 52001)
+        val macB = sampleMac(
+            serviceName = "MacB",
+            displayName = "Office Mac",
+            host = "192.168.1.20",
+            port = 52002,
+            macIdHex = "22222222222222222222222222222222",
+        )
+        val macC = sampleMac(
+            serviceName = "MacC",
+            displayName = "Living Room Mac",
+            host = "192.168.1.30",
+            port = 52003,
+            macIdHex = "33333333333333333333333333333333",
+        )
+
+        val selectorWith3 = MacEndpointResolver.resolveSelectorDisplay(
+            snapshot = StreamingSnapshot(),
+            currentHost = macA.host,
+            currentPort = macA.port.toString(),
+            selectedMacLabel = macA.displayName,
+            currentMacIdHex = macA.macIdHex,
+            isManualEndpoint = false,
+            discoveredMacs = listOf(macA, macB, macC),
+        )
+        assertEquals(MacSelectorDisplay.Selected(name = "Studio Mac", otherCount = 2), selectorWith3)
+
+        val selectorWith1 = MacEndpointResolver.resolveSelectorDisplay(
+            snapshot = StreamingSnapshot(),
+            currentHost = macA.host,
+            currentPort = macA.port.toString(),
+            selectedMacLabel = macA.displayName,
+            currentMacIdHex = macA.macIdHex,
+            isManualEndpoint = false,
+            discoveredMacs = listOf(macA),
+        )
+        assertEquals(MacSelectorDisplay.Selected(name = "Studio Mac", otherCount = 0), selectorWith1)
     }
 
     @Test
@@ -141,8 +295,20 @@ class EndpointAndDiscoveryModelTest {
 
     @Test
     fun preservesSelectionOfSecondDiscoveredMacWhenListUpdates() {
-        val first = sampleMac(serviceName = "MacA", displayName = "Alpha Mac", host = "192.168.1.10", port = 52001)
-        val second = sampleMac(serviceName = "MacB", displayName = "Beta Mac", host = "192.168.1.20", port = 52099)
+        val first = sampleMac(
+            serviceName = "MacA",
+            displayName = "Alpha Mac",
+            host = "192.168.1.10",
+            port = 52001,
+            macIdHex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        )
+        val second = sampleMac(
+            serviceName = "MacB",
+            displayName = "Beta Mac",
+            host = "192.168.1.20",
+            port = 52099,
+            macIdHex = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        )
 
         val selected = MacEndpointResolver.resolveAutoSelection(
             currentHost = "192.168.1.20",
@@ -161,28 +327,29 @@ class EndpointAndDiscoveryModelTest {
             currentHost = "192.168.1.99",
             currentPort = "50000",
             discoveredMacs = listOf(discovered),
+            isManualEndpoint = true,
         )
 
         assertNull(selected)
     }
 
     @Test
-    fun smartConnectResolvesFirstDiscoveredMacWhenHostInputIsBlank() {
-        val first = sampleMac(displayName = "Sungbin's MacBook Pro", host = "192.168.1.42", port = 55123)
-        val second = sampleMac(serviceName = "Other", displayName = "Studio Mac", host = "192.168.1.88", port = 55124)
+    fun smartConnectResolvesSingleDiscoveredMacWhenHostInputIsBlank() {
+        val single = sampleMac(displayName = "Sungbin's MacBook Pro", host = "192.168.1.42", port = 55123)
 
         val resolved = MacEndpointResolver.resolveConnectTarget(
             rawHost = "",
             rawPort = "",
             currentLabel = "",
-            discoveredMacs = listOf(first, second),
+            discoveredMacs = listOf(single),
         )
 
         assertNotNull(resolved)
         assertEquals("192.168.1.42", resolved!!.host)
         assertEquals(55123, resolved.port)
         assertEquals("Sungbin's MacBook Pro", resolved.label)
-        assertEquals(first, resolved.autoSelectedMac)
+        assertEquals(single.macIdHex, resolved.macIdHex)
+        assertEquals(single, resolved.autoSelectedMac)
     }
 
     @Test
@@ -206,6 +373,7 @@ class EndpointAndDiscoveryModelTest {
             rawPort = "50100",
             currentLabel = "",
             discoveredMacs = listOf(discovered),
+            isManualEndpoint = true,
         )
         assertNotNull(manual)
         assertEquals("10.0.0.5", manual!!.host)
@@ -218,6 +386,7 @@ class EndpointAndDiscoveryModelTest {
             rawPort = "99999",
             currentLabel = "",
             discoveredMacs = listOf(discovered),
+            isManualEndpoint = true,
         )
         assertNull(invalidPort)
     }
@@ -247,17 +416,14 @@ class EndpointAndDiscoveryModelTest {
         tracker.onDiscovered(macB)
         assertEquals(listOf(macA, macB), tracker.snapshot())
 
-        // Refresh must NOT emit an empty list or clear existing Macs immediately.
         val duringRefresh = tracker.beginRefresh(generation = 2L)
         assertEquals(listOf(macA, macB), duringRefresh)
 
-        // MacA re-announces with a new port; MacC is newly discovered; MacB stays visible during grace window.
         val macAUpdated = macA.copy(port = 59001)
         val macC = sampleMac(serviceName = "MacC", displayName = "Gamma Mac", host = "192.168.1.30", port = 52003)
         assertEquals(listOf(macAUpdated, macB), tracker.onDiscovered(macAUpdated))
         assertEquals(listOf(macAUpdated, macB, macC), tracker.onDiscovered(macC))
 
-        // After the grace window expires, only MacB (never re-seen) is pruned.
         val afterGrace = tracker.finishRefreshGraceWindow(generation = 2L)
         assertEquals(listOf(macAUpdated, macC), afterGrace)
         assertEquals(listOf(macAUpdated, macC), tracker.snapshot())
@@ -272,11 +438,9 @@ class EndpointAndDiscoveryModelTest {
         tracker.beginRefresh(generation = 2L)
         tracker.beginRefresh(generation = 3L)
 
-        // Stale timer callback for generation 2 must be ignored.
         assertNull(tracker.finishRefreshGraceWindow(generation = 2L))
         assertEquals(listOf(macA), tracker.snapshot())
 
-        // Re-seeing MacA in generation 3 keeps it after generation 3 grace window finishes (returns null = no change).
         tracker.onDiscovered(macA)
         assertNull(tracker.finishRefreshGraceWindow(generation = 3L))
         assertEquals(listOf(macA), tracker.snapshot())

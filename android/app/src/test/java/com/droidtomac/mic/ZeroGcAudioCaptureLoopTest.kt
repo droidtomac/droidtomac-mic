@@ -15,11 +15,22 @@ class ZeroGcAudioCaptureLoopTest {
         override var isOpen: Boolean = true
         var packetsSent: Long = 0
         var heartbeatsSent: Int = 0
+        var nextHeartbeatResult: Int = 0
         val seenPcmBuffers = mutableListOf<ShortArray>()
         val seenStatsBuffers = mutableListOf<FloatArray>()
         val seenSampleCounts = mutableListOf<Int>()
 
         override fun connect(host: String, port: Int, sampleRate: Int): Int = 0
+        override fun startPairing(
+            host: String,
+            port: Int,
+            sampleRate: Int,
+            clientIdHex: String,
+            deviceName: String,
+            savedTokenHex: String,
+        ): Int = 0
+        override fun submitPairPin(pinCode: String): Int = 0
+        override fun pollPairing(outStrings: Array<String>): Int = NativeContract.PAIR_STATUS_APPROVED
         override fun disconnect() {}
         override fun setMuted(muted: Boolean) {}
 
@@ -32,7 +43,7 @@ class ZeroGcAudioCaptureLoopTest {
 
         override fun sendHeartbeat(): Int {
             heartbeatsSent += 1
-            return 0
+            return nextHeartbeatResult
         }
 
         override fun getStats(outStats: FloatArray): Int {
@@ -145,5 +156,44 @@ class ZeroGcAudioCaptureLoopTest {
 
         // At 300ms (no), 600ms (hb #1), 900ms (no), 1200ms (hb #2) -> 2 heartbeats.
         assertEquals(2, sender.heartbeatsSent)
+    }
+
+    @Test
+    fun detectsMidStreamRevocationDuringPeriodicHeartbeatAndStopsCleanly() {
+        val sender = FakeSenderBridge().apply {
+            nextHeartbeatResult = NativeContract.ERR_REVOKED
+        }
+        var nowMs = 0L
+        var stoppedAndReleased = false
+        var revokedCallbacks = 0
+
+        val source = object : AudioFrameSource {
+            override fun startRecording() {}
+            override fun readBlocking(buffer: ShortArray, offset: Int, size: Int): Int {
+                nowMs += 260L
+                buffer[offset] = 512
+                return size
+            }
+
+            override fun stopAndRelease() {
+                stoppedAndReleased = true
+            }
+        }
+
+        val loop = ZeroGcAudioCaptureLoop(
+            sender = sender,
+            audioSource = source,
+            heartbeatIntervalMs = 500L,
+            clockMs = { nowMs },
+            setUrgentThreadPriority = {},
+            onRevoked = { revokedCallbacks += 1 },
+        )
+
+        loop.runLoop()
+
+        assertTrue(stoppedAndReleased)
+        assertEquals(1, revokedCallbacks)
+        assertEquals(1, sender.heartbeatsSent)
+        assertEquals(2, sender.seenPcmBuffers.size)
     }
 }

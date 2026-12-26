@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -24,12 +25,14 @@ import com.droidtomac.mic.audio.AndroidAudioRecordSource
 import com.droidtomac.mic.audio.ZeroGcAudioCaptureLoop
 import com.droidtomac.mic.model.ConnectionState
 import com.droidtomac.mic.model.EndpointValidator
+import com.droidtomac.mic.model.PinInputHelper
 import com.droidtomac.mic.model.StreamingError
 import com.droidtomac.mic.model.StreamingSnapshot
 import com.droidtomac.mic.nativebridge.ManagedSenderBridge
 import com.droidtomac.mic.nativebridge.NativeContract
 import com.droidtomac.mic.nativebridge.SenderBridge
 import com.droidtomac.mic.prefs.AppLanguageManager
+import com.droidtomac.mic.prefs.EndpointPreferences
 import com.droidtomac.mic.ui.MainActivity
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,7 +49,9 @@ object NotificationPersistencePolicy {
         isStopping: Boolean,
     ): Boolean {
         if (isStopping) return false
-        return connectionState == ConnectionState.CONNECTING ||
+        return connectionState == ConnectionState.PAIRING_REQUESTING ||
+            connectionState == ConnectionState.PAIRING_PIN_REQUIRED ||
+            connectionState == ConnectionState.CONNECTING ||
             connectionState == ConnectionState.CONNECTED
     }
 
@@ -79,7 +84,9 @@ object StreamingNotificationPolicy {
         connectionState: ConnectionState,
         isMuted: Boolean,
     ): StreamingNotificationMode = when {
-        connectionState == ConnectionState.CONNECTING -> StreamingNotificationMode.CONNECTING
+        connectionState == ConnectionState.PAIRING_REQUESTING ||
+            connectionState == ConnectionState.PAIRING_PIN_REQUIRED ||
+            connectionState == ConnectionState.CONNECTING -> StreamingNotificationMode.CONNECTING
         isMuted -> StreamingNotificationMode.MUTED
         else -> StreamingNotificationMode.LIVE
     }
@@ -154,8 +161,9 @@ class StreamingChronometerTracker {
 }
 
 /**
- * Microphone Foreground Service running the high-priority, zero-GC audio capture loop
- * and keeping streaming alive under screen lock via a partial WakeLock.
+ * Microphone Foreground Service handling 4-digit PIN / trusted-token pairing first
+ * (0 audio captured until APPROVED) and then running the high-priority, zero-GC audio
+ * capture loop under screen lock via a partial WakeLock.
  */
 class DroidToMacService : Service() {
 
@@ -163,21 +171,29 @@ class DroidToMacService : Service() {
         Thread(runnable, "DroidToMac-Control").apply { isDaemon = true }
     }
 
+    private lateinit var endpointPreferences: EndpointPreferences
+
     private val mutedFlag = AtomicBoolean(false)
     private val stoppingFlag = AtomicBoolean(false)
+    private val pairingCancelled = AtomicBoolean(false)
+    private val awaitingPinSubmitResult = AtomicBoolean(false)
+    private val sessionGeneration = AtomicLong(0L)
     private val chronometerTracker = StreamingChronometerTracker()
     private val sessionLock = Any()
 
     private var activeSender: SenderBridge? = null
     private var activeLoop: ZeroGcAudioCaptureLoop? = null
     private var captureThread: Thread? = null
+    private var pairingThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var currentTargetLabel: String = ""
     private var currentTargetHost: String = ""
+    private var currentTargetMacIdHex: String? = null
 
     override fun onCreate() {
         super.onCreate()
+        endpointPreferences = EndpointPreferences(this)
         ensureNotificationChannel()
     }
 
@@ -189,7 +205,19 @@ class DroidToMacService : Service() {
                 val host = intent.getStringExtra(EXTRA_HOST).orEmpty().trim()
                 val port = intent.getIntExtra(EXTRA_PORT, 0)
                 val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().trim()
-                handleStartRequest(host, port, label)
+                val macIdHex = intent.getStringExtra(EXTRA_MAC_ID_HEX)?.trim()?.takeIf { it.isNotEmpty() }
+                handleStartRequest(host, port, label, macIdHex)
+            }
+            ACTION_SUBMIT_PIN -> {
+                val pin = PinInputHelper.sanitize(intent.getStringExtra(EXTRA_PIN).orEmpty())
+                if (PinInputHelper.isComplete(pin)) {
+                    controlExecutor.execute {
+                        submitPinInternal(pin)
+                    }
+                }
+            }
+            ACTION_CANCEL_PAIRING -> {
+                cancelActiveSessionAndStop(error = null)
             }
             ACTION_TOGGLE_MUTE -> {
                 val nextMuted = !mutedFlag.get()
@@ -226,11 +254,7 @@ class DroidToMacService : Service() {
                 }
             }
             ACTION_STOP -> {
-                stoppingFlag.set(true)
-                controlExecutor.execute {
-                    stopStreamingInternal(error = null)
-                    stopForegroundAndSelf()
-                }
+                cancelActiveSessionAndStop(error = null)
             }
         }
         return START_NOT_STICKY
@@ -238,12 +262,31 @@ class DroidToMacService : Service() {
 
     override fun onDestroy() {
         stoppingFlag.set(true)
+        pairingCancelled.set(true)
         stopStreamingInternal(error = null)
         controlExecutor.shutdownNow()
         super.onDestroy()
     }
 
-    private fun handleStartRequest(host: String, port: Int, label: String) {
+    private fun cancelActiveSessionAndStop(error: StreamingError?) {
+        stoppingFlag.set(true)
+        pairingCancelled.set(true)
+        sessionGeneration.incrementAndGet()
+        synchronized(sessionLock) {
+            pairingThread?.interrupt()
+        }
+        controlExecutor.execute {
+            stopStreamingInternal(error = error)
+            stopForegroundAndSelf()
+        }
+    }
+
+    private fun handleStartRequest(
+        host: String,
+        port: Int,
+        label: String,
+        macIdHex: String?,
+    ) {
         if (!EndpointValidator.isValid(host, port)) {
             stoppingFlag.set(true)
             DroidToMacStateRepository.setDisconnected(StreamingError.InvalidEndpoint)
@@ -261,23 +304,30 @@ class DroidToMacService : Service() {
             return
         }
 
+        val generation = sessionGeneration.incrementAndGet()
         stoppingFlag.set(false)
+        pairingCancelled.set(false)
+        awaitingPinSubmitResult.set(false)
         ensureNotificationChannel()
+
         currentTargetLabel = label
         currentTargetHost = host
+        currentTargetMacIdHex = macIdHex
         mutedFlag.set(false)
+
         val startedAtMs = chronometerTracker.startNewSession(System.currentTimeMillis())
-        DroidToMacStateRepository.setConnecting(
+        DroidToMacStateRepository.setPairingRequesting(
             host = host,
             port = port,
             label = label,
+            macIdHex = macIdHex,
             muted = false,
             sessionStartedAtMs = startedAtMs,
         )
 
-        // Promote to foreground immediately on main thread before background connect starts.
+        // Promote to foreground immediately on main thread (0 audio captured until APPROVED).
         val initialNotification = buildNotification(
-            connectionState = ConnectionState.CONNECTING,
+            connectionState = ConnectionState.PAIRING_REQUESTING,
             targetLabel = label,
             targetHost = host,
             isMuted = false,
@@ -285,16 +335,27 @@ class DroidToMacService : Service() {
         startForegroundWithMicType(initialNotification)
 
         controlExecutor.execute {
-            startStreamingInternal(host, port, label)
+            startPairingInternal(
+                generation = generation,
+                host = host,
+                port = port,
+                label = label,
+                macIdHex = macIdHex,
+            )
         }
     }
 
-    private fun startStreamingInternal(
+    private fun startPairingInternal(
+        generation: Long,
         host: String,
         port: Int,
         label: String,
+        macIdHex: String?,
     ) {
+        if (sessionGeneration.get() != generation || stoppingFlag.get()) return
+
         stopStreamingInternal(error = null, preserveState = true)
+        if (sessionGeneration.get() != generation || stoppingFlag.get()) return
 
         acquireWakeLock()
 
@@ -316,17 +377,117 @@ class DroidToMacService : Service() {
             return
         }
 
-        val connectResult = sender.connect(host, port, NativeContract.DEFAULT_SAMPLE_RATE)
-        if (connectResult != 0) {
-            sender.close()
-            releaseWakeLock()
-            DroidToMacStateRepository.setDisconnected(
-                StreamingError.ConnectFailed(connectResult),
-            )
-            stopForegroundAndSelf()
+        val deviceName = resolveAndroidDeviceName()
+        val displayMacName = label.ifBlank { host }
+
+        val thread = Thread(
+            {
+                val runner = PairingHandshakeRunner(
+                    sender = sender,
+                    trustedMacs = endpointPreferences,
+                )
+                val outcome = runner.execute(
+                    host = host,
+                    port = port,
+                    label = label,
+                    macIdHex = macIdHex,
+                    deviceName = deviceName,
+                    sampleRate = NativeContract.DEFAULT_SAMPLE_RATE,
+                    isCancelled = {
+                        pairingCancelled.get() || stoppingFlag.get() || sessionGeneration.get() != generation
+                    },
+                    awaitingPinSubmitResult = awaitingPinSubmitResult,
+                    listener = object : PairingProgressListener {
+                        override fun onPinRequired(remainingAttempts: Int) {
+                            if (sessionGeneration.get() == generation && !pairingCancelled.get()) {
+                                DroidToMacStateRepository.setPairingPinRequired(
+                                    macName = displayMacName,
+                                    remainingAttempts = remainingAttempts,
+                                )
+                            }
+                        }
+
+                        override fun onPinInvalid(remainingAttempts: Int) {
+                            if (sessionGeneration.get() == generation && !pairingCancelled.get()) {
+                                DroidToMacStateRepository.setPinInvalid(remainingAttempts)
+                            }
+                        }
+                    },
+                )
+
+                if (sessionGeneration.get() != generation || stoppingFlag.get() || pairingCancelled.get()) {
+                    return@Thread
+                }
+
+                controlExecutor.execute {
+                    if (sessionGeneration.get() != generation || stoppingFlag.get() || pairingCancelled.get()) {
+                        return@execute
+                    }
+                    when (outcome) {
+                        is PairingOutcome.Approved -> {
+                            startAudioAfterApprovalInternal(
+                                generation = generation,
+                                sender = sender,
+                                host = host,
+                                port = port,
+                                label = label,
+                                approvedMacIdHex = outcome.macIdHex,
+                            )
+                        }
+                        PairingOutcome.CancelledByUser -> {
+                            stopStreamingInternal(error = null)
+                            stopForegroundAndSelf()
+                        }
+                        is PairingOutcome.Failed -> {
+                            stopStreamingInternal(error = outcome.error)
+                            stopForegroundAndSelf()
+                        }
+                    }
+                }
+            },
+            "DroidToMac-PairingPoll",
+        ).apply {
+            isDaemon = true
+        }
+
+        synchronized(sessionLock) {
+            activeSender = sender
+            pairingThread = thread
+        }
+        thread.start()
+    }
+
+    private fun submitPinInternal(pinCode: String) {
+        val sender = synchronized(sessionLock) { activeSender } ?: return
+        DroidToMacStateRepository.setPinSubmitting(true)
+        awaitingPinSubmitResult.set(true)
+        val result = sender.submitPairPin(pinCode)
+        if (result != 0) {
+            awaitingPinSubmitResult.set(false)
+            DroidToMacStateRepository.setPinSubmitting(false)
+        }
+    }
+
+    private fun startAudioAfterApprovalInternal(
+        generation: Long,
+        sender: SenderBridge,
+        host: String,
+        port: Int,
+        label: String,
+        approvedMacIdHex: String,
+    ) {
+        if (sessionGeneration.get() != generation || stoppingFlag.get() || pairingCancelled.get()) {
             return
         }
 
+        currentTargetMacIdHex = approvedMacIdHex
+        DroidToMacStateRepository.setConnecting(
+            host = host,
+            port = port,
+            label = label,
+            muted = mutedFlag.get(),
+            macIdHex = approvedMacIdHex,
+        )
         sender.setMuted(mutedFlag.get())
 
         val audioSource = try {
@@ -335,12 +496,7 @@ class DroidToMacService : Service() {
                 frameSamples = NativeContract.DEFAULT_FRAME_SAMPLES,
             )
         } catch (t: Throwable) {
-            sender.disconnect()
-            sender.close()
-            releaseWakeLock()
-            DroidToMacStateRepository.setDisconnected(
-                StreamingError.MicrophoneInitFailed(t.message),
-            )
+            stopStreamingInternal(error = StreamingError.MicrophoneInitFailed(t.message))
             stopForegroundAndSelf()
             return
         }
@@ -356,6 +512,14 @@ class DroidToMacService : Service() {
                     packetsSent = packetsSent,
                     sendErrors = sendErrors,
                 )
+            },
+            onRevoked = {
+                endpointPreferences.removeTrustedMacMatching(approvedMacIdHex, host)
+                stoppingFlag.set(true)
+                controlExecutor.execute {
+                    stopStreamingInternal(error = StreamingError.PairingRevoked)
+                    stopForegroundAndSelf()
+                }
             },
             onFatalError = { error ->
                 stoppingFlag.set(true)
@@ -374,12 +538,21 @@ class DroidToMacService : Service() {
         }
 
         synchronized(sessionLock) {
-            activeSender = sender
+            if (activeSender !== sender || sessionGeneration.get() != generation) {
+                runCatching { audioSource.stopAndRelease() }
+                return
+            }
             activeLoop = loop
             captureThread = thread
         }
 
-        DroidToMacStateRepository.setConnected(host, port, label, muted = mutedFlag.get())
+        DroidToMacStateRepository.setConnected(
+            host = host,
+            port = port,
+            label = label,
+            muted = mutedFlag.get(),
+            macIdHex = approvedMacIdHex,
+        )
         updateNotification(
             connectionState = ConnectionState.CONNECTED,
             targetLabel = label,
@@ -387,6 +560,16 @@ class DroidToMacService : Service() {
             isMuted = mutedFlag.get(),
         )
         thread.start()
+    }
+
+    private fun resolveAndroidDeviceName(): String {
+        val globalName = runCatching {
+            Settings.Global.getString(contentResolver, "device_name")
+        }.getOrNull()?.trim().orEmpty()
+        if (globalName.isNotEmpty()) return globalName
+        val model = Build.MODEL?.trim().orEmpty()
+        if (model.isNotEmpty()) return model
+        return "Android"
     }
 
     private fun applyMute(muted: Boolean) {
@@ -410,20 +593,36 @@ class DroidToMacService : Service() {
         error: StreamingError?,
         preserveState: Boolean = false,
     ) {
+        val pairingToJoin: Thread?
         val loopToStop: ZeroGcAudioCaptureLoop?
         val threadToJoin: Thread?
         val senderToClose: SenderBridge?
 
+        pairingCancelled.set(true)
+        awaitingPinSubmitResult.set(false)
+
         synchronized(sessionLock) {
+            pairingToJoin = pairingThread
             loopToStop = activeLoop
             threadToJoin = captureThread
             senderToClose = activeSender
+            pairingThread = null
             activeLoop = null
             captureThread = null
             activeSender = null
         }
 
-        // 1. Signal capture loop to exit and wait for audio thread before nativeDestroy.
+        // 1. Stop pairing poll thread first so it never calls pollPairing after nativeDestroy.
+        if (pairingToJoin != null && pairingToJoin !== Thread.currentThread()) {
+            pairingToJoin.interrupt()
+            try {
+                pairingToJoin.join(2_000L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+
+        // 2. Signal capture loop to exit and wait for audio thread before nativeDestroy.
         loopToStop?.stop()
         if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
             try {
@@ -433,11 +632,11 @@ class DroidToMacService : Service() {
             }
         }
 
-        // 2. Gracefully send Disconnect packets and free native memory.
+        // 3. Gracefully send Disconnect packets and free native memory.
         runCatching { senderToClose?.disconnect() }
         runCatching { senderToClose?.close() }
 
-        // 3. Always release partial wake lock.
+        // 4. Always release partial wake lock.
         releaseWakeLock()
         mutedFlag.set(false)
 
@@ -445,6 +644,8 @@ class DroidToMacService : Service() {
             stoppingFlag.set(true)
             chronometerTracker.reset()
             DroidToMacStateRepository.setDisconnected(error)
+        } else {
+            pairingCancelled.set(false)
         }
     }
 
@@ -660,6 +861,8 @@ class DroidToMacService : Service() {
 
     companion object {
         const val ACTION_START = "com.droidtomac.mic.action.START"
+        const val ACTION_SUBMIT_PIN = "com.droidtomac.mic.action.SUBMIT_PIN"
+        const val ACTION_CANCEL_PAIRING = "com.droidtomac.mic.action.CANCEL_PAIRING"
         const val ACTION_TOGGLE_MUTE = "com.droidtomac.mic.action.TOGGLE_MUTE"
         const val ACTION_SET_MUTE = "com.droidtomac.mic.action.SET_MUTE"
         const val ACTION_REFRESH_LOCALE = "com.droidtomac.mic.action.REFRESH_LOCALE"
@@ -669,6 +872,8 @@ class DroidToMacService : Service() {
         const val EXTRA_HOST = "extra_host"
         const val EXTRA_PORT = "extra_port"
         const val EXTRA_LABEL = "extra_label"
+        const val EXTRA_MAC_ID_HEX = "extra_mac_id_hex"
+        const val EXTRA_PIN = "extra_pin"
         const val EXTRA_MUTED = "extra_muted"
 
         const val CHANNEL_ID = StreamingNotificationPolicy.LIVE_CHANNEL_ID
@@ -679,14 +884,38 @@ class DroidToMacService : Service() {
         private const val REQ_STOP = 103
         private const val REQ_REPOST_NOTIFICATION = 104
 
-        fun startStreaming(context: Context, host: String, port: Int, label: String) {
+        fun startStreaming(
+            context: Context,
+            host: String,
+            port: Int,
+            label: String,
+            macIdHex: String? = null,
+        ) {
             val intent = Intent(context, DroidToMacService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_HOST, host)
                 putExtra(EXTRA_PORT, port)
                 putExtra(EXTRA_LABEL, label)
+                if (!macIdHex.isNullOrBlank()) {
+                    putExtra(EXTRA_MAC_ID_HEX, macIdHex)
+                }
             }
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun submitPairPin(context: Context, pinCode: String) {
+            val intent = Intent(context, DroidToMacService::class.java).apply {
+                action = ACTION_SUBMIT_PIN
+                putExtra(EXTRA_PIN, pinCode)
+            }
+            context.startService(intent)
+        }
+
+        fun cancelPairing(context: Context) {
+            val intent = Intent(context, DroidToMacService::class.java).apply {
+                action = ACTION_CANCEL_PAIRING
+            }
+            context.startService(intent)
         }
 
         fun toggleMute(context: Context) {

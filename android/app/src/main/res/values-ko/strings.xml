@@ -3,8 +3,11 @@
     <string name="app_name">DroidToMac Mic</string>
 
     <string name="mac_selector_searching">Mac 찾는 중…</string>
+    <string name="mac_selector_choose_fmt">Mac 선택 (%1$d대)</string>
+    <string name="mac_selector_others_fmt">외 %1$d대</string>
     <string name="mac_selector_cd">Mac 선택 및 설정 열기</string>
     <string name="mac_selected_cd">선택됨</string>
+    <string name="mac_trusted_cd">신뢰된 Mac</string>
     <string name="equalizer_cd">실시간 마이크 오디오 레벨</string>
 
     <string name="kicker_standby">대기 중</string>
@@ -54,6 +57,12 @@
     <string name="action_end">종료</string>
     <string name="action_mute">음소거</string>
     <string name="action_unmute">음소거 해제</string>
+    <string name="action_cancel">취소</string>
+    <string name="action_forget_mac">해제</string>
+
+    <string name="pin_dialog_title">코드 입력</string>
+    <string name="pin_input_cd">4자리 연결 코드</string>
+    <string name="pin_error_invalid">코드가 일치하지 않습니다</string>
 
     <string name="label_packets_sent">패킷</string>
     <string name="label_send_errors">오류</string>
@@ -88,6 +97,10 @@
     <string name="error_native_network">네트워크 오류 — 같은 Wi-Fi에 연결되어 있는지 확인하세요</string>
     <string name="error_native_internal">오디오 엔진 내부 오류</string>
     <string name="error_native_unknown_fmt">예기치 않은 오류 (%1$d)</string>
+    <string name="error_pairing_cancelled">Mac에서 연결이 취소되었습니다</string>
+    <string name="error_pairing_too_many_attempts">코드 입력 횟수를 초과했습니다</string>
+    <string name="error_pairing_timed_out">연결 시간이 초과되었습니다</string>
+    <string name="error_pairing_revoked">연결이 해제되었습니다</string>
     <string name="error_mic_open_failed">마이크를 열 수 없습니다.</string>
     <string name="error_mic_open_failed_fmt">마이크 열기 실패: %1$s</string>
     <string name="error_audio_read_fmt">마이크 읽기 오류 (%1$d)</string>

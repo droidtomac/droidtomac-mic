@@ -1,6 +1,7 @@
 package com.droidtomac.mic.model
 
 import com.droidtomac.mic.nativebridge.NativeContract
+import com.droidtomac.mic.prefs.TrustedMacStoreCodec
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.nio.charset.StandardCharsets
@@ -8,9 +9,15 @@ import kotlin.math.log10
 
 enum class ConnectionState {
     DISCONNECTED,
+    PAIRING_REQUESTING,
+    PAIRING_PIN_REQUIRED,
     CONNECTING,
     CONNECTED,
     ERROR,
+}
+
+enum class PinError {
+    INVALID_CODE,
 }
 
 sealed class StreamingError {
@@ -19,6 +26,10 @@ sealed class StreamingError {
     data class NativeLibraryLoadFailed(val detail: String?) : StreamingError()
     data object NativeHandleAllocFailed : StreamingError()
     data class ConnectFailed(val nativeErrorCode: Int) : StreamingError()
+    data object PairingCancelled : StreamingError()
+    data object PairingTooManyAttempts : StreamingError()
+    data object PairingTimedOut : StreamingError()
+    data object PairingRevoked : StreamingError()
     data class MicrophoneInitFailed(val detail: String?) : StreamingError()
     data class AudioCaptureReadError(val errorCode: Int) : StreamingError()
     data class AudioCaptureFailed(val detail: String?) : StreamingError()
@@ -29,6 +40,7 @@ data class DiscoveredMac(
     val displayName: String,
     val host: String,
     val port: Int,
+    val macIdHex: String? = null,
     val sampleRate: Int = NativeContract.DEFAULT_SAMPLE_RATE,
     val channels: Int = 1,
     val frameSamples: Int = NativeContract.DEFAULT_FRAME_SAMPLES,
@@ -40,7 +52,7 @@ data class DiscoveredMac(
     companion object {
         /**
          * Parse mDNS TXT attributes specified in `docs/PROTOCOL.md`:
-         *   `v=1`, `sr=48000`, `ch=1`, `frame=480`, `name=<Mac Display Name>`.
+         *   `v=1`, `id=<32-hex>`, `sr=48000`, `ch=1`, `frame=480`, `name=<Mac Display Name>`.
          */
         fun fromResolvedService(
             serviceName: String,
@@ -54,6 +66,7 @@ data class DiscoveredMac(
                 }
 
             val displayName = txtString("name") ?: serviceName.trim().ifEmpty { host }
+            val macIdHex = TrustedMacStoreCodec.normalizeNonZeroHex32(txtString("id"))
             val sampleRate = txtString("sr")?.toIntOrNull()?.takeIf { it in 8_000..192_000 }
                 ?: NativeContract.DEFAULT_SAMPLE_RATE
             val channels = txtString("ch")?.toIntOrNull()?.takeIf { it in 1..2 } ?: 1
@@ -66,6 +79,7 @@ data class DiscoveredMac(
                 displayName = displayName,
                 host = host,
                 port = port,
+                macIdHex = macIdHex,
                 sampleRate = sampleRate,
                 channels = channels,
                 frameSamples = frameSamples,
@@ -93,6 +107,7 @@ data class StreamingSnapshot(
     val targetHost: String = "",
     val targetPort: Int = 0,
     val targetLabel: String = "",
+    val targetMacIdHex: String? = null,
     val isMuted: Boolean = false,
     val rms: Float = 0f,
     val peak: Float = 0f,
@@ -100,10 +115,20 @@ data class StreamingSnapshot(
     val sendErrors: Long = 0L,
     val sessionStartedAtMs: Long = 0L,
     val error: StreamingError? = null,
+    val pendingPinMacName: String = "",
+    val pinError: PinError? = null,
+    val pinRemainingAttempts: Int = 0,
+    val isPinSubmitting: Boolean = false,
+    val pinInvalidNonce: Int = 0,
 ) {
+    val isPairing: Boolean
+        get() = connectionState == ConnectionState.PAIRING_REQUESTING ||
+            connectionState == ConnectionState.PAIRING_PIN_REQUIRED
+
     val isStreamingOrConnecting: Boolean
         get() = connectionState == ConnectionState.CONNECTED ||
-            connectionState == ConnectionState.CONNECTING
+            connectionState == ConnectionState.CONNECTING ||
+            isPairing
 
     val displayTarget: String
         get() = when {
@@ -136,84 +161,168 @@ object EndpointValidator {
     }
 }
 
+object PinInputHelper {
+    const val PIN_LENGTH = 4
+
+    fun sanitize(raw: String): String =
+        raw.filter { it in '0'..'9' }.take(PIN_LENGTH)
+
+    fun isComplete(pin: String): Boolean =
+        pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
+}
+
 data class ResolvedConnectTarget(
     val host: String,
     val port: Int,
     val label: String,
+    val macIdHex: String? = null,
     val autoSelectedMac: DiscoveredMac? = null,
 )
 
+sealed class MacSelectorDisplay {
+    data object Searching : MacSelectorDisplay()
+    data class SelectPrompt(val count: Int) : MacSelectorDisplay()
+    data class Selected(val name: String, val otherCount: Int) : MacSelectorDisplay()
+}
+
 /**
- * Pure selection and fallback resolution logic connecting mDNS-discovered Macs
- * with the manual host/port fields.
+ * Pure selection and fallback resolution logic connecting mDNS-discovered Macs,
+ * trusted Mac persistence, and manual host/port fields.
  */
 object MacEndpointResolver {
 
     /**
-     * Decide whether an updated mDNS discovery list should auto-select a Mac and
-     * update the target host/port fields:
-     * - If the target host is blank, auto-select the first discovered Mac.
-     * - If the target host already matches a discovered Mac's IP (e.g. the same
-     *   Mac restarted with a new ephemeral UDP port), return that Mac so the port
-     *   and selection state stay up to date.
-     * - Otherwise (the user explicitly entered a different host), return null so
-     *   manual input is never clobbered.
+     * Decide whether an updated mDNS discovery list should auto-select a Mac:
+     * 1. If the user's current selection matches a discovered Mac (by `macIdHex` or host),
+     *    keep that Mac selected and update its host/port.
+     * 2. If the user explicitly entered a manual host not in `discoveredMacs`, return null
+     *    so manual input is never overwritten.
+     * 3. If a trusted Mac is present in `discoveredMacs`, auto-select it (even when 2+ Macs exist).
+     * 4. Else if exactly 1 Mac is discovered, auto-select it.
+     * 5. Else (2+ untrusted Macs and no user pick yet), return null to leave unselected.
      */
     fun resolveAutoSelection(
         currentHost: String,
         currentPort: String,
         discoveredMacs: List<DiscoveredMac>,
+        currentMacIdHex: String? = null,
+        isManualEndpoint: Boolean = false,
+        isTrusted: (DiscoveredMac) -> Boolean = { false },
     ): DiscoveredMac? {
         if (discoveredMacs.isEmpty()) return null
+
+        val normalizedId = TrustedMacStoreCodec.normalizeNonZeroHex32(currentMacIdHex)
+        if (normalizedId != null) {
+            discoveredMacs.firstOrNull { it.macIdHex == normalizedId }?.let { return it }
+        }
+
         val normalizedHost = EndpointValidator.normalizeHost(currentHost)
-        if (normalizedHost.isEmpty()) {
+        val normalizedPort = currentPort.trim()
+        if (normalizedHost.isNotEmpty()) {
+            val sameHostMacs = discoveredMacs.filter { it.host.equals(normalizedHost, ignoreCase = true) }
+            if (sameHostMacs.isNotEmpty()) {
+                return sameHostMacs.firstOrNull { it.port.toString() == normalizedPort }
+                    ?: sameHostMacs.first()
+            }
+            if (isManualEndpoint) {
+                return null
+            }
+        }
+
+        // No active matching selection (and no manual host override).
+        discoveredMacs.firstOrNull(isTrusted)?.let { return it }
+        if (discoveredMacs.size == 1) {
             return discoveredMacs.first()
         }
-        val normalizedPort = currentPort.trim()
-        val sameHostMacs = discoveredMacs.filter { it.host.equals(normalizedHost, ignoreCase = true) }
-        if (sameHostMacs.isEmpty()) {
-            return null
+        return null
+    }
+
+    /**
+     * Returns true when tapping Start Mic should open the Mac selection BottomSheet
+     * rather than immediately connecting or showing an invalid-endpoint error.
+     */
+    fun shouldPromptMacSelection(
+        rawHost: String,
+        rawPort: String,
+        isManualEndpoint: Boolean,
+        discoveredMacs: List<DiscoveredMac>,
+        currentMacIdHex: String? = null,
+        isTrusted: (DiscoveredMac) -> Boolean = { false },
+    ): Boolean {
+        if (discoveredMacs.size < 2) return false
+        val normalizedHost = EndpointValidator.normalizeHost(rawHost)
+        val parsedPort = EndpointValidator.parsePort(rawPort)
+        if (isManualEndpoint && EndpointValidator.isValid(normalizedHost, parsedPort)) {
+            return false
         }
-        return sameHostMacs.firstOrNull { it.port.toString() == normalizedPort }
-            ?: sameHostMacs.first()
+        val normalizedId = TrustedMacStoreCodec.normalizeNonZeroHex32(currentMacIdHex)
+        val matchedDiscovered = (normalizedId != null && discoveredMacs.any { it.macIdHex == normalizedId }) ||
+            (normalizedHost.isNotEmpty() && discoveredMacs.any { it.host.equals(normalizedHost, ignoreCase = true) })
+        if (matchedDiscovered) return false
+        return discoveredMacs.none(isTrusted)
     }
 
     /**
      * Resolve the endpoint to stream to when the user taps Connect:
-     * - If the host field is blank and at least one discovered Mac exists, fall
-     *   back to the first discovered Mac immediately.
+     * - If the host field is blank:
+     *   - Pick a trusted discovered Mac if one exists.
+     *   - Else if exactly 1 Mac is discovered, pick it.
+     *   - Else (0 Macs, or 2+ untrusted Macs) return null.
      * - If the host field is non-blank and the port is blank, adopt the port of a
      *   discovered Mac with the same host IP if one exists.
-     * - Otherwise validate the manual host and port strictly.
+     * - Otherwise validate the host and port strictly and attach matching `macIdHex` if discovered.
      */
     fun resolveConnectTarget(
         rawHost: String,
         rawPort: String,
         currentLabel: String,
         discoveredMacs: List<DiscoveredMac>,
+        currentMacIdHex: String? = null,
+        isManualEndpoint: Boolean = false,
+        isTrusted: (DiscoveredMac) -> Boolean = { false },
     ): ResolvedConnectTarget? {
         val normalizedHost = EndpointValidator.normalizeHost(rawHost)
         if (normalizedHost.isEmpty()) {
-            val fallback = discoveredMacs.firstOrNull() ?: return null
+            val fallback = discoveredMacs.firstOrNull(isTrusted)
+                ?: discoveredMacs.singleOrNull()
+                ?: return null
             return ResolvedConnectTarget(
                 host = fallback.host,
                 port = fallback.port,
                 label = fallback.displayName,
+                macIdHex = fallback.macIdHex,
                 autoSelectedMac = fallback,
             )
         }
 
+        val normalizedId = TrustedMacStoreCodec.normalizeNonZeroHex32(currentMacIdHex)
         val trimmedPort = rawPort.trim()
         if (trimmedPort.isEmpty()) {
-            val matchingMac = discoveredMacs.firstOrNull {
+            val matchingMac = (if (normalizedId != null) {
+                discoveredMacs.firstOrNull { it.macIdHex == normalizedId }
+            } else {
+                null
+            }) ?: discoveredMacs.firstOrNull {
                 it.host.equals(normalizedHost, ignoreCase = true)
             } ?: return null
             return ResolvedConnectTarget(
                 host = matchingMac.host,
                 port = matchingMac.port,
                 label = matchingMac.displayName,
+                macIdHex = matchingMac.macIdHex,
                 autoSelectedMac = matchingMac,
             )
+        }
+
+        // If non-manual cached host is stale and 2+ untrusted Macs are present, require explicit pick.
+        if (!isManualEndpoint && discoveredMacs.size >= 2) {
+            val matchedDiscovered = discoveredMacs.firstOrNull {
+                (normalizedId != null && it.macIdHex == normalizedId) ||
+                    it.host.equals(normalizedHost, ignoreCase = true)
+            }
+            if (matchedDiscovered == null && discoveredMacs.none(isTrusted)) {
+                return null
+            }
         }
 
         val parsedPort = EndpointValidator.parsePort(trimmedPort)
@@ -222,17 +331,95 @@ object MacEndpointResolver {
         }
 
         val resolvedPort = parsedPort!!
-        val label = currentLabel.trim().ifEmpty {
-            discoveredMacs.firstOrNull {
-                it.host.equals(normalizedHost, ignoreCase = true) && it.port == resolvedPort
-            }?.displayName.orEmpty()
+        val matched = discoveredMacs.firstOrNull {
+            it.host.equals(normalizedHost, ignoreCase = true) && it.port == resolvedPort
+        } ?: if (normalizedId != null) {
+            discoveredMacs.firstOrNull { it.macIdHex == normalizedId }
+        } else {
+            null
         }
+        val label = currentLabel.trim().ifEmpty { matched?.displayName.orEmpty() }
 
         return ResolvedConnectTarget(
             host = normalizedHost,
             port = resolvedPort,
             label = label,
+            macIdHex = matched?.macIdHex ?: normalizedId,
             autoSelectedMac = null,
         )
+    }
+
+    /**
+     * Compute the top-bar Mac selector presentation state.
+     */
+    fun resolveSelectorDisplay(
+        snapshot: StreamingSnapshot,
+        currentHost: String,
+        currentPort: String,
+        selectedMacLabel: String,
+        currentMacIdHex: String?,
+        isManualEndpoint: Boolean,
+        discoveredMacs: List<DiscoveredMac>,
+    ): MacSelectorDisplay {
+        if (snapshot.isStreamingOrConnecting) {
+            val activeName = snapshot.targetLabel.ifBlank { snapshot.targetHost }
+            return if (activeName.isNotBlank()) {
+                MacSelectorDisplay.Selected(name = activeName, otherCount = 0)
+            } else {
+                MacSelectorDisplay.Searching
+            }
+        }
+
+        val trimmedHost = currentHost.trim()
+        val trimmedPort = currentPort.trim()
+        val normalizedId = TrustedMacStoreCodec.normalizeNonZeroHex32(currentMacIdHex)
+
+        val matchedDiscovered = (if (normalizedId != null) {
+            discoveredMacs.firstOrNull { it.macIdHex == normalizedId }
+        } else {
+            null
+        }) ?: if (trimmedHost.isNotEmpty()) {
+            discoveredMacs.firstOrNull {
+                it.host.equals(trimmedHost, ignoreCase = true) &&
+                    (trimmedPort.isEmpty() || it.port.toString() == trimmedPort)
+            } ?: discoveredMacs.firstOrNull { it.host.equals(trimmedHost, ignoreCase = true) }
+        } else {
+            null
+        }
+
+        if (matchedDiscovered != null) {
+            val otherCount = (discoveredMacs.size - 1).coerceAtLeast(0)
+            return MacSelectorDisplay.Selected(
+                name = matchedDiscovered.displayName,
+                otherCount = otherCount,
+            )
+        }
+
+        if (isManualEndpoint &&
+            trimmedHost.isNotEmpty() &&
+            EndpointValidator.isValid(trimmedHost, EndpointValidator.parsePort(trimmedPort))
+        ) {
+            return MacSelectorDisplay.Selected(
+                name = selectedMacLabel.ifBlank { trimmedHost },
+                otherCount = 0,
+            )
+        }
+
+        if (discoveredMacs.size >= 2) {
+            return MacSelectorDisplay.SelectPrompt(count = discoveredMacs.size)
+        }
+
+        if (discoveredMacs.size == 1) {
+            return MacSelectorDisplay.Selected(
+                name = discoveredMacs.first().displayName,
+                otherCount = 0,
+            )
+        }
+
+        if (selectedMacLabel.isNotBlank()) {
+            return MacSelectorDisplay.Selected(name = selectedMacLabel, otherCount = 0)
+        }
+
+        return MacSelectorDisplay.Searching
     }
 }

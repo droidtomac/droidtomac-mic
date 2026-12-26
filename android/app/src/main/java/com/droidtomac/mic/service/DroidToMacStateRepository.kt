@@ -1,6 +1,7 @@
 package com.droidtomac.mic.service
 
 import com.droidtomac.mic.model.ConnectionState
+import com.droidtomac.mic.model.PinError
 import com.droidtomac.mic.model.StreamingError
 import com.droidtomac.mic.model.StreamingSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,18 +17,20 @@ object DroidToMacStateRepository {
     private val _state = MutableStateFlow(StreamingSnapshot())
     val state: StateFlow<StreamingSnapshot> = _state.asStateFlow()
 
-    fun setConnecting(
+    fun setPairingRequesting(
         host: String,
         port: Int,
         label: String,
+        macIdHex: String?,
         muted: Boolean,
         sessionStartedAtMs: Long = System.currentTimeMillis(),
     ) {
         _state.value = StreamingSnapshot(
-            connectionState = ConnectionState.CONNECTING,
+            connectionState = ConnectionState.PAIRING_REQUESTING,
             targetHost = host,
             targetPort = port,
             targetLabel = label,
+            targetMacIdHex = macIdHex,
             isMuted = muted,
             rms = 0f,
             peak = 0f,
@@ -35,16 +38,104 @@ object DroidToMacStateRepository {
             sendErrors = 0L,
             sessionStartedAtMs = sessionStartedAtMs,
             error = null,
+            pendingPinMacName = "",
+            pinError = null,
+            pinRemainingAttempts = 0,
+            isPinSubmitting = false,
+            pinInvalidNonce = 0,
         )
     }
 
-    fun setConnected(host: String, port: Int, label: String, muted: Boolean) {
+    fun setPairingPinRequired(
+        macName: String,
+        remainingAttempts: Int,
+    ) {
+        _state.update { current ->
+            current.copy(
+                connectionState = ConnectionState.PAIRING_PIN_REQUIRED,
+                pendingPinMacName = macName,
+                pinError = null,
+                pinRemainingAttempts = remainingAttempts,
+                isPinSubmitting = false,
+                error = null,
+            )
+        }
+    }
+
+    fun setPinSubmitting(submitting: Boolean) {
+        _state.update { current ->
+            if (current.connectionState != ConnectionState.PAIRING_PIN_REQUIRED) {
+                current
+            } else {
+                current.copy(
+                    isPinSubmitting = submitting,
+                    pinError = if (submitting) null else current.pinError,
+                )
+            }
+        }
+    }
+
+    fun setPinInvalid(remainingAttempts: Int) {
+        _state.update { current ->
+            current.copy(
+                connectionState = ConnectionState.PAIRING_PIN_REQUIRED,
+                pinError = PinError.INVALID_CODE,
+                pinRemainingAttempts = remainingAttempts,
+                isPinSubmitting = false,
+                pinInvalidNonce = current.pinInvalidNonce + 1,
+            )
+        }
+    }
+
+    fun setConnecting(
+        host: String,
+        port: Int,
+        label: String,
+        muted: Boolean,
+        macIdHex: String? = null,
+        sessionStartedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        _state.update { current ->
+            StreamingSnapshot(
+                connectionState = ConnectionState.CONNECTING,
+                targetHost = host,
+                targetPort = port,
+                targetLabel = label,
+                targetMacIdHex = macIdHex ?: current.targetMacIdHex,
+                isMuted = muted,
+                rms = 0f,
+                peak = 0f,
+                packetsSent = 0L,
+                sendErrors = 0L,
+                sessionStartedAtMs = if (current.sessionStartedAtMs > 0L) {
+                    current.sessionStartedAtMs
+                } else {
+                    sessionStartedAtMs
+                },
+                error = null,
+                pendingPinMacName = "",
+                pinError = null,
+                pinRemainingAttempts = 0,
+                isPinSubmitting = false,
+                pinInvalidNonce = 0,
+            )
+        }
+    }
+
+    fun setConnected(
+        host: String,
+        port: Int,
+        label: String,
+        muted: Boolean,
+        macIdHex: String? = null,
+    ) {
         _state.update { current ->
             current.copy(
                 connectionState = ConnectionState.CONNECTED,
                 targetHost = host,
                 targetPort = port,
                 targetLabel = label,
+                targetMacIdHex = macIdHex ?: current.targetMacIdHex,
                 isMuted = muted,
                 sessionStartedAtMs = if (current.sessionStartedAtMs > 0L) {
                     current.sessionStartedAtMs
@@ -52,6 +143,11 @@ object DroidToMacStateRepository {
                     System.currentTimeMillis()
                 },
                 error = null,
+                pendingPinMacName = "",
+                pinError = null,
+                pinRemainingAttempts = 0,
+                isPinSubmitting = false,
+                pinInvalidNonce = 0,
             )
         }
     }
@@ -93,6 +189,11 @@ object DroidToMacStateRepository {
                 rms = 0f,
                 peak = 0f,
                 error = error,
+                pendingPinMacName = "",
+                pinError = null,
+                pinRemainingAttempts = 0,
+                isPinSubmitting = false,
+                pinInvalidNonce = 0,
             )
         }
     }
@@ -104,12 +205,18 @@ object DroidToMacStateRepository {
                 targetHost = current.targetHost,
                 targetPort = current.targetPort,
                 targetLabel = current.targetLabel,
+                targetMacIdHex = current.targetMacIdHex,
                 isMuted = false,
                 rms = 0f,
                 peak = 0f,
                 packetsSent = 0L,
                 sendErrors = 0L,
                 error = error,
+                pendingPinMacName = "",
+                pinError = null,
+                pinRemainingAttempts = 0,
+                isPinSubmitting = false,
+                pinInvalidNonce = 0,
             )
         }
     }
