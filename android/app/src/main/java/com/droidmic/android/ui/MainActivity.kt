@@ -1,0 +1,330 @@
+package com.droidmic.android.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.droidmic.android.R
+import com.droidmic.android.databinding.ActivityMainBinding
+import com.droidmic.android.discovery.MdnsMacDiscovery
+import com.droidmic.android.model.ConnectionState
+import com.droidmic.android.model.DiscoveredMac
+import com.droidmic.android.model.EndpointValidator
+import com.droidmic.android.model.StreamingSnapshot
+import com.droidmic.android.prefs.EndpointPreferences
+import com.droidmic.android.service.DroidMicService
+import com.droidmic.android.service.DroidMicStateRepository
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var endpointPreferences: EndpointPreferences
+    private lateinit var macDiscovery: MdnsMacDiscovery
+    private lateinit var macAdapter: DiscoveredMacAdapter
+
+    private var selectedMacLabel: String = ""
+    private var suppressEndpointEditCallback = false
+    private var pendingConnectAfterPermission = false
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        updatePermissionBanner()
+        if (pendingConnectAfterPermission && hasMicPermission()) {
+            pendingConnectAfterPermission = false
+            connectFromInputs()
+        } else {
+            pendingConnectAfterPermission = false
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        applySystemBarInsets()
+
+        endpointPreferences = EndpointPreferences(this)
+        macDiscovery = MdnsMacDiscovery(this)
+
+        setupDiscoveredList()
+        setupManualInputs()
+        setupButtons()
+        updatePermissionBanner()
+        observeFlows()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        macDiscovery.start()
+        updatePermissionBanner()
+    }
+
+    override fun onStop() {
+        macDiscovery.stop()
+        super.onStop()
+    }
+
+    private fun applySystemBarInsets() {
+        val baseLeft = binding.mainContainer.paddingLeft
+        val baseTop = binding.mainContainer.paddingTop
+        val baseRight = binding.mainContainer.paddingRight
+        val baseBottom = binding.mainContainer.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootScroll) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.mainContainer.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom,
+            )
+            insets
+        }
+    }
+
+    private fun setupDiscoveredList() {
+        macAdapter = DiscoveredMacAdapter { mac ->
+            onMacSelected(mac)
+        }
+        binding.recyclerDiscoveredMacs.apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            adapter = macAdapter
+            itemAnimator = null
+        }
+    }
+
+    private fun setupManualInputs() {
+        val saved = endpointPreferences.load()
+        suppressEndpointEditCallback = true
+        binding.editHost.setText(saved.host)
+        binding.editPort.setText(saved.port)
+        suppressEndpointEditCallback = false
+        macAdapter.setSelectedEndpoint(saved.host, saved.port)
+
+        binding.editHost.doAfterTextChanged {
+            if (!suppressEndpointEditCallback) {
+                selectedMacLabel = ""
+                persistManualInputs()
+            }
+        }
+        binding.editPort.doAfterTextChanged {
+            if (!suppressEndpointEditCallback) {
+                selectedMacLabel = ""
+                persistManualInputs()
+            }
+        }
+    }
+
+    private fun setupButtons() {
+        binding.buttonGrantPermission.setOnClickListener {
+            requestRequiredPermissions(connectAfterGrant = false)
+        }
+        binding.buttonRefreshDiscovery.setOnClickListener {
+            macDiscovery.restart()
+        }
+        binding.buttonConnectToggle.setOnClickListener {
+            val current = DroidMicStateRepository.state.value
+            if (current.isStreamingOrConnecting) {
+                DroidMicService.stopStreaming(this)
+            } else {
+                if (!hasMicPermission()) {
+                    requestRequiredPermissions(connectAfterGrant = true)
+                } else {
+                    // Request POST_NOTIFICATIONS opportunistically on Android 13+ without blocking connect
+                    if (!hasNotificationPermission()) {
+                        requestNotificationPermissionOnly()
+                    }
+                    connectFromInputs()
+                }
+            }
+        }
+        binding.buttonMuteToggle.setOnClickListener {
+            if (DroidMicStateRepository.state.value.isStreamingOrConnecting) {
+                DroidMicService.toggleMute(this)
+            }
+        }
+    }
+
+    private fun observeFlows() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    DroidMicStateRepository.state.collect { snapshot ->
+                        renderStreamingState(snapshot)
+                    }
+                }
+                launch {
+                    macDiscovery.discoveredMacs.collect { macs ->
+                        macAdapter.submitList(macs)
+                        binding.textDiscoveryEmpty.visibility =
+                            if (macs.isEmpty()) View.VISIBLE else View.GONE
+                    }
+                }
+                launch {
+                    macDiscovery.isDiscovering.collect { scanning ->
+                        binding.textDiscoveryStatus.visibility =
+                            if (scanning) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onMacSelected(mac: DiscoveredMac) {
+        selectedMacLabel = mac.displayName
+        suppressEndpointEditCallback = true
+        binding.editHost.setText(mac.host)
+        binding.editPort.setText(mac.port.toString())
+        suppressEndpointEditCallback = false
+        persistManualInputs()
+    }
+
+    private fun persistManualInputs() {
+        val host = binding.editHost.text?.toString().orEmpty()
+        val port = binding.editPort.text?.toString().orEmpty()
+        endpointPreferences.save(host, port)
+        macAdapter.setSelectedEndpoint(host, port)
+    }
+
+    private fun connectFromInputs() {
+        val host = EndpointValidator.normalizeHost(binding.editHost.text?.toString().orEmpty())
+        val portText = binding.editPort.text?.toString().orEmpty()
+        val port = EndpointValidator.parsePort(portText)
+        if (!EndpointValidator.isValid(host, port)) {
+            DroidMicStateRepository.setError(getString(R.string.error_invalid_endpoint))
+            return
+        }
+        endpointPreferences.save(host, port.toString())
+        DroidMicService.startStreaming(
+            context = this,
+            host = host,
+            port = port!!,
+            label = selectedMacLabel,
+        )
+    }
+
+    private fun renderStreamingState(snapshot: StreamingSnapshot) {
+        val dotColor = when (snapshot.connectionState) {
+            ConnectionState.CONNECTED ->
+                if (snapshot.isMuted) R.color.status_muted else R.color.status_connected
+            ConnectionState.CONNECTING -> R.color.status_connecting
+            ConnectionState.DISCONNECTED -> R.color.status_disconnected
+            ConnectionState.ERROR -> R.color.status_error
+        }
+        binding.statusDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(ContextCompat.getColor(this@MainActivity, dotColor))
+        }
+
+        val statusText = when (snapshot.connectionState) {
+            ConnectionState.DISCONNECTED -> getString(R.string.status_disconnected)
+            ConnectionState.CONNECTING -> getString(R.string.status_connecting)
+            ConnectionState.CONNECTED -> {
+                val base = getString(R.string.status_connected_fmt, snapshot.displayTarget)
+                if (snapshot.isMuted) base + getString(R.string.status_muted_suffix) else base
+            }
+            ConnectionState.ERROR -> getString(R.string.status_error_prefix)
+        }
+        binding.textStatus.text = statusText
+
+        if (!snapshot.errorMessage.isNullOrBlank()) {
+            binding.textErrorBanner.visibility = View.VISIBLE
+            binding.textErrorBanner.text = snapshot.errorMessage
+        } else {
+            binding.textErrorBanner.visibility = View.GONE
+        }
+
+        val active = snapshot.isStreamingOrConnecting
+        binding.buttonConnectToggle.text =
+            getString(if (active) R.string.action_disconnect else R.string.action_connect)
+        binding.buttonConnectToggle.setIconResource(
+            if (active) R.drawable.ic_stop else R.drawable.ic_mic,
+        )
+
+        binding.buttonMuteToggle.isEnabled = active
+        binding.buttonMuteToggle.text =
+            getString(if (snapshot.isMuted) R.string.action_unmute else R.string.action_mute)
+        binding.buttonMuteToggle.setIconResource(
+            if (snapshot.isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off,
+        )
+
+        binding.editHost.isEnabled = !active
+        binding.editPort.isEnabled = !active
+
+        binding.levelMeterView.updateLevels(
+            rmsLinear = snapshot.rms,
+            peakLinear = snapshot.peak,
+            isMuted = snapshot.isMuted || !active,
+        )
+
+        val dbfs = if (active && !snapshot.isMuted) {
+            EndpointValidator.linearToDbfs(snapshot.rms)
+        } else {
+            null
+        }
+        binding.textLevelDb.text = if (dbfs != null) {
+            String.format(Locale.US, "%.1f dB", dbfs)
+        } else {
+            getString(R.string.level_db_silence)
+        }
+        binding.textPacketsSent.text = snapshot.packetsSent.toString()
+        binding.textSendErrors.text = snapshot.sendErrors.toString()
+    }
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasNotificationPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+    private fun updatePermissionBanner() {
+        binding.cardPermissionBanner.visibility =
+            if (hasMicPermission()) View.GONE else View.VISIBLE
+    }
+
+    private fun requestRequiredPermissions(connectAfterGrant: Boolean) {
+        pendingConnectAfterPermission = connectAfterGrant
+        val toRequest = buildList {
+            if (!hasMicPermission()) add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (toRequest.isNotEmpty()) {
+            permissionLauncher.launch(toRequest.toTypedArray())
+        }
+    }
+
+    private fun requestNotificationPermissionOnly() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
+}

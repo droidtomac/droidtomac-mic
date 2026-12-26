@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DroidMic</string>
+    <string name="subtitle">Wi-Fi Microphone for Mac (48 kHz PCM16)</string>
+
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected_fmt">Streaming to %1$s</string>
+    <string name="status_muted_suffix"> · Muted</string>
+    <string name="status_error_prefix">Error</string>
+
+    <string name="permission_banner_text">Microphone permission is required to stream audio to your Mac.</string>
+    <string name="permission_grant_button">Grant Microphone Access</string>
+
+    <string name="section_discovered_macs">Discovered Macs (mDNS)</string>
+    <string name="discovery_scanning">Scanning _droidmic._udp. on Wi-Fi…</string>
+    <string name="discovery_empty">No Mac receivers found yet. Ensure DroidMic is running on your Mac on the same Wi-Fi, or enter IP &amp; port below.</string>
+    <string name="discovery_refresh">Refresh</string>
+
+    <string name="section_manual_endpoint">Target Mac (Manual Fallback)</string>
+    <string name="hint_host">Mac IP Address (e.g. 192.168.1.42)</string>
+    <string name="hint_port">UDP Port</string>
+
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+
+    <string name="section_audio_level">Input Level &amp; Telemetry</string>
+    <string name="label_packets_sent">Packets</string>
+    <string name="label_send_errors">Errors</string>
+    <string name="label_level_db">Level</string>
+    <string name="level_db_silence">-∞ dB</string>
+
+    <string name="notification_channel_name">DroidMic Audio Streaming</string>
+    <string name="notification_channel_desc">Keeps microphone capture active while streaming audio to Mac</string>
+    <string name="notification_title_streaming">DroidMic · Streaming</string>
+    <string name="notification_title_muted">DroidMic · Muted</string>
+    <string name="notification_title_connecting">DroidMic · Connecting</string>
+    <string name="notification_text_target">Sending 48 kHz mono PCM16 to %1$s</string>
+    <string name="notification_text_muted">Microphone muted (keeping session alive to %1$s)</string>
+
+    <string name="error_invalid_endpoint">Enter a valid Mac IP/hostname and UDP port (1–65535).</string>
+    <string name="error_mic_permission">Microphone permission is required before connecting.</string>
+</resources>

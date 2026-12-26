@@ -3,3 +3,18 @@
 **/*.rs.bk
 *.pdb
 .DS_Store
+
+# Build artifacts & outputs
+/dist
+*.apk
+*.aab
+
+# Android / Gradle
+/android/.gradle
+/android/build
+/android/app/build
+/android/local.properties
+/android/app/src/main/jniLibs/**/*.so
+/android/.idea
+/android/*.iml
+/android/app/*.iml
