@@ -7,6 +7,7 @@ BUILD_TMP_DIR="$DIST_DIR/.build-macos"
 APP_BUNDLE="$DIST_DIR/DroidMic.app"
 APP_BIN="$APP_BUNDLE/Contents/MacOS/DroidMic"
 INFO_PLIST_SRC="$ROOT_DIR/macos/Info.plist"
+APP_ICON_SRC="$ROOT_DIR/macos/Resources/AppIcon.icns"
 INCLUDE_DIR="$ROOT_DIR/include"
 SWIFT_SOURCES=("$ROOT_DIR"/macos/Sources/*.swift)
 
@@ -74,6 +75,7 @@ lipo -create \
 
 chmod +x "$APP_BIN"
 cp "$INFO_PLIST_SRC" "$APP_BUNDLE/Contents/Info.plist"
+cp "$APP_ICON_SRC" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP_BUNDLE/Contents/PkgInfo"
 
 # Clean intermediate single-arch binaries
