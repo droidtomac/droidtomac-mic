@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.DroidMic" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.DroidToMac" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@color/canvas_obsidian</item>
         <item name="android:colorBackground">@color/canvas_obsidian</item>
         <item name="android:statusBarColor">@color/canvas_obsidian</item>
@@ -11,15 +11,15 @@
         <item name="colorOnSurface">@color/ink_primary</item>
         <item name="colorOnSurfaceVariant">@color/ink_secondary</item>
         <item name="colorOutline">@color/hairline_subtle</item>
-        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.DroidMic.BottomSheet</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.DroidToMac.BottomSheet</item>
     </style>
 
-    <style name="ThemeOverlay.DroidMic.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
-        <item name="bottomSheetStyle">@style/Widget.DroidMic.BottomSheet</item>
+    <style name="ThemeOverlay.DroidToMac.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.DroidToMac.BottomSheet</item>
         <item name="android:navigationBarColor">@color/surface_sheet</item>
     </style>
 
-    <style name="Widget.DroidMic.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+    <style name="Widget.DroidToMac.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
         <item name="android:background">@drawable/bg_bottom_sheet</item>
         <item name="backgroundTint">@color/surface_sheet</item>
     </style>

@@ -1,0 +1,10 @@
+[package]
+name = "droidtomac-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+droidtomac-protocol = { path = "../droidtomac-protocol" }
+rtrb.workspace = true
+thiserror.workspace = true

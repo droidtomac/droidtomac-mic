@@ -48,13 +48,13 @@ if [[ ! -x "${LLVM_READELF}" ]]; then
   exit 1
 fi
 
-echo "==> [1/5] Building Rust JNI library (droidmic-android-ffi, arm64-v8a release)..."
+echo "==> [1/5] Building Rust JNI library (droidtomac-android-ffi, arm64-v8a release)..."
 cd "${REPO_ROOT}"
-cargo build -p droidmic-android-ffi --release --target aarch64-linux-android
+cargo build -p droidtomac-android-ffi --release --target aarch64-linux-android
 
-RUST_SO="${REPO_ROOT}/target/aarch64-linux-android/release/libdroidmic_android_ffi.so"
+RUST_SO="${REPO_ROOT}/target/aarch64-linux-android/release/libdroidtomac_android_ffi.so"
 JNILIBS_DIR="${REPO_ROOT}/android/app/src/main/jniLibs/arm64-v8a"
-JNILIBS_SO="${JNILIBS_DIR}/libdroidmic_android_ffi.so"
+JNILIBS_SO="${JNILIBS_DIR}/libdroidtomac_android_ffi.so"
 
 if [[ ! -f "${RUST_SO}" ]]; then
   echo "ERROR: Expected compiled library not found: ${RUST_SO}" >&2
@@ -84,8 +84,9 @@ while IFS= read -r line; do
 done <<< "${LOAD_LINES}"
 echo "OK: All ELF LOAD segments are >= 16KB (0x4000) aligned."
 
-echo "==> [3/5] Staging libdroidmic_android_ffi.so into jniLibs/arm64-v8a..."
+echo "==> [3/5] Staging libdroidtomac_android_ffi.so into jniLibs/arm64-v8a..."
 mkdir -p "${JNILIBS_DIR}"
+rm -f "${JNILIBS_DIR}"/*.so
 cp -f "${RUST_SO}" "${JNILIBS_SO}"
 
 echo "==> [4/5] Running Android JVM unit tests (:app:testDebugUnitTest) and assembling arm64-v8a APK (:app:assembleDebug)..."
@@ -94,7 +95,7 @@ cd "${REPO_ROOT}/android"
 
 BUILT_APK="${REPO_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
 DIST_DIR="${REPO_ROOT}/dist"
-OUT_APK="${DIST_DIR}/droidmic-android-arm64-v8a-debug.apk"
+OUT_APK="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-debug.apk"
 
 if [[ ! -f "${BUILT_APK}" ]]; then
   echo "ERROR: Expected debug APK not found: ${BUILT_APK}" >&2
@@ -106,9 +107,9 @@ cp -f "${BUILT_APK}" "${OUT_APK}"
 
 echo "==> [5/5] Verifying native .so packaging and 16KB APK alignment inside ${OUT_APK}..."
 APK_LISTING="$(unzip -l "${OUT_APK}")"
-MATCHED_SO="$(printf '%s\n' "${APK_LISTING}" | grep -F "lib/arm64-v8a/libdroidmic_android_ffi.so" || true)"
+MATCHED_SO="$(printf '%s\n' "${APK_LISTING}" | grep -F "lib/arm64-v8a/libdroidtomac_android_ffi.so" || true)"
 if [[ -z "${MATCHED_SO}" ]]; then
-  echo "ERROR: lib/arm64-v8a/libdroidmic_android_ffi.so is NOT packaged inside ${OUT_APK}!" >&2
+  echo "ERROR: lib/arm64-v8a/libdroidtomac_android_ffi.so is NOT packaged inside ${OUT_APK}!" >&2
   exit 1
 fi
 
@@ -134,7 +135,7 @@ if [[ -n "${ZIPALIGN}" && -x "${ZIPALIGN}" ]]; then
       echo "ERROR: APK failed 16KB zipalign verification (${ZIPALIGN} -c -P 16 -v 4)" >&2
       exit 1
     fi
-    printf '%s\n' "${ZIPALIGN_OUT}" | grep -E "libdroidmic_android_ffi\.so|Verification" || true
+    printf '%s\n' "${ZIPALIGN_OUT}" | grep -E "libdroidtomac_android_ffi\.so|Verification" || true
   else
     echo "WARN: ${ZIPALIGN} does not support -P 16; skipping 16KB APK zipalign check." >&2
   fi

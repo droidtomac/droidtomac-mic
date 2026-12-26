@@ -18,7 +18,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         -h|--help)
             echo "Usage: $0 [--preview <path-to-512px-png>]"
-            echo "Renders the DroidMic mobile vector icon into assets/AppIcon-1024.png and macos/Resources/AppIcon.icns."
+            echo "Renders the DroidToMac Mic mobile vector icon into assets/AppIcon-1024.png and macos/Resources/AppIcon.icns."
             exit 0
             ;;
         *)
@@ -28,13 +28,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/droidmic-icons.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/droidtomac-icons.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 ICONSET_DIR="$TMP_DIR/AppIcon.iconset"
 mkdir -p "$ICONSET_DIR" "$(dirname "$MASTER_PNG_OUT")" "$(dirname "$MACOS_ICNS_OUT")"
 
-echo "==> Rendering DroidMic vector icon (matching Android ic_launcher_foreground/background)..."
+echo "==> Rendering DroidToMac Mic vector icon (matching Android ic_launcher_foreground/background)..."
 
 swift - "$MASTER_PNG_OUT" "$ICONSET_DIR" "$PREVIEW_512_OUT" <<'SWIFT'
 import CoreGraphics
@@ -116,7 +116,7 @@ func resizeImage(_ image: CGImage, size: Int) -> CGImage {
 /// (height 58, center 57) inside a 108x108 adaptive-icon viewport (72x72 visible mask).
 /// Framing an 84x84 window centered at (54, 57) preserves the exact vector geometry and
 /// proportions while giving optically balanced ~15.5% top/bottom padding inside the macOS plate.
-func drawDroidMicVector(in ctx: CGContext, rect: CGRect) {
+func drawDroidToMacVector(in ctx: CGContext, rect: CGRect) {
     ctx.saveGState()
 
     // Solid background (#111827) matching ic_launcher_background.xml
@@ -277,7 +277,7 @@ func continuousSquirclePath(in rect: CGRect, cornerRadius: CGFloat) -> CGPath {
 // 1. Render lossless 1024x1024 full-bleed square vector master (assets/AppIcon-1024.png)
 func renderFullBleedMaster1024() -> CGImage {
     let ctx = makeContext(width: 1024, height: 1024)
-    drawDroidMicVector(in: ctx, rect: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    drawDroidToMacVector(in: ctx, rect: CGRect(x: 0, y: 0, width: 1024, height: 1024))
     guard let out = ctx.makeImage() else {
         fputs("ERROR: Failed to render 1024x1024 master PNG\n", stderr)
         exit(1)
@@ -323,7 +323,7 @@ func renderMacOSIcon1024() -> CGImage {
     ctx.saveGState()
     ctx.addPath(squircle)
     ctx.clip()
-    drawDroidMicVector(in: ctx, rect: plateRect)
+    drawDroidToMacVector(in: ctx, rect: plateRect)
 
     // Layer 4: Delicate inner rim + subtle top edge highlight for dark/light Finder separation
     let innerBorderPath = squircle.copy(strokingWithWidth: 3.0, lineCap: .round, lineJoin: .round, miterLimit: 4)

@@ -1,2 +1,2 @@
 /* Localized Info.plist strings (English) */
-"NSLocalNetworkUsageDescription" = "DroidMic uses the local network to advertise this Mac via Bonjour and receive low-latency microphone audio from your Android device.";
+"NSLocalNetworkUsageDescription" = "DroidToMac Mic uses the local network to advertise this Mac via Bonjour and receive low-latency microphone audio from your Android device.";

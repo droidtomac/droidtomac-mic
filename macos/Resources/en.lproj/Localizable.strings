@@ -1,6 +1,6 @@
-/* DroidMic macOS — English Localization */
+/* DroidToMac Mic macOS — English Localization */
 
-"app.name" = "DroidMic";
+"app.name" = "DroidToMac Mic";
 
 "status.stopped" = "Paused";
 "status.listening" = "Standby";
@@ -9,16 +9,16 @@
 "status.error" = "Error";
 "status.blackhole_missing" = "Setup Needed";
 
-"status_bar.accessibility_error" = "DroidMic — Error";
-"status_bar.accessibility_muted" = "DroidMic — Muted";
-"status_bar.accessibility_connected" = "DroidMic — On Air";
-"status_bar.accessibility_listening" = "DroidMic — Standby";
-"status_bar.accessibility_stopped" = "DroidMic — Paused";
-"status_bar.tooltip_fmt" = "DroidMic — %@";
+"status_bar.accessibility_error" = "DroidToMac Mic — Error";
+"status_bar.accessibility_muted" = "DroidToMac Mic — Muted";
+"status_bar.accessibility_connected" = "DroidToMac Mic — On Air";
+"status_bar.accessibility_listening" = "DroidToMac Mic — Standby";
+"status_bar.accessibility_stopped" = "DroidToMac Mic — Paused";
+"status_bar.tooltip_fmt" = "DroidToMac Mic — %@";
 
 "menu.status_fmt" = "Status: %@";
 "menu.local_fmt" = "Address: %@";
-"menu.quit_app" = "Quit DroidMic";
+"menu.quit_app" = "Quit DroidToMac Mic";
 
 "blackhole.missing.title" = "BlackHole 2ch Required";
 "blackhole.missing.description" = "Install BlackHole 2ch to route your phone as a Mac virtual microphone.";
@@ -72,11 +72,11 @@
 "error.null_pointer" = "Audio receiver is not initialized.";
 "error.invalid_argument" = "Invalid configuration parameter.";
 "error.already_running" = "Already waiting for a phone connection.";
-"error.no_blackhole" = "BlackHole 2ch virtual audio driver was not found. Install or enable BlackHole 2ch to use DroidMic as a Mac microphone.";
+"error.no_blackhole" = "BlackHole 2ch virtual audio driver was not found. Install or enable BlackHole 2ch to use DroidToMac Mic as a Mac microphone.";
 "error.device_not_found" = "Selected audio output device is no longer available.";
 "error.audio_init_failed" = "Could not open the Mac audio output stream.";
 "error.network_error" = "Could not start the local Wi-Fi receiver.";
 "error.internal_error" = "An internal audio receiver error occurred.";
 "error.unknown_fmt" = "Unexpected receiver error (code %d).";
-"error.engine_init_failed" = "Failed to initialize DroidMic audio engine.";
-"error.engine_unavailable" = "DroidMic audio engine is unavailable.";
+"error.engine_init_failed" = "Failed to initialize DroidToMac Mic audio engine.";
+"error.engine_unavailable" = "DroidToMac Mic audio engine is unavailable.";

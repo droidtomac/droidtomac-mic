@@ -1,6 +1,6 @@
-/* DroidMic macOS — 한국어 현지화 */
+/* DroidToMac Mic macOS — 한국어 현지화 */
 
-"app.name" = "DroidMic";
+"app.name" = "DroidToMac Mic";
 
 "status.stopped" = "일시 중지";
 "status.listening" = "대기 중";
@@ -9,16 +9,16 @@
 "status.error" = "오류";
 "status.blackhole_missing" = "설정 필요";
 
-"status_bar.accessibility_error" = "DroidMic — 오류";
-"status_bar.accessibility_muted" = "DroidMic — 음소거";
-"status_bar.accessibility_connected" = "DroidMic — 전송 중";
-"status_bar.accessibility_listening" = "DroidMic — 대기 중";
-"status_bar.accessibility_stopped" = "DroidMic — 일시 중지";
-"status_bar.tooltip_fmt" = "DroidMic — %@";
+"status_bar.accessibility_error" = "DroidToMac Mic — 오류";
+"status_bar.accessibility_muted" = "DroidToMac Mic — 음소거";
+"status_bar.accessibility_connected" = "DroidToMac Mic — 전송 중";
+"status_bar.accessibility_listening" = "DroidToMac Mic — 대기 중";
+"status_bar.accessibility_stopped" = "DroidToMac Mic — 일시 중지";
+"status_bar.tooltip_fmt" = "DroidToMac Mic — %@";
 
 "menu.status_fmt" = "상태: %@";
 "menu.local_fmt" = "주소: %@";
-"menu.quit_app" = "DroidMic 종료";
+"menu.quit_app" = "DroidToMac Mic 종료";
 
 "blackhole.missing.title" = "BlackHole 2ch가 필요합니다";
 "blackhole.missing.description" = "휴대폰을 Mac 가상 마이크로 사용하려면 BlackHole 2ch를 설치해 주세요.";
@@ -78,5 +78,5 @@
 "error.network_error" = "로컬 Wi-Fi 수신을 시작할 수 없습니다.";
 "error.internal_error" = "오디오 수신기 내부 오류가 발생했습니다.";
 "error.unknown_fmt" = "예기치 않은 수신 오류가 발생했습니다 (코드 %d).";
-"error.engine_init_failed" = "DroidMic 오디오 엔진 초기화에 실패했습니다.";
-"error.engine_unavailable" = "DroidMic 오디오 엔진을 사용할 수 없습니다.";
+"error.engine_init_failed" = "DroidToMac Mic 오디오 엔진 초기화에 실패했습니다.";
+"error.engine_unavailable" = "DroidToMac Mic 오디오 엔진을 사용할 수 없습니다.";

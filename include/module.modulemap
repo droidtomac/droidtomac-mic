@@ -1,4 +1,4 @@
-module DroidMicCore {
-    header "droidmic_macos.h"
+module DroidToMacMacOS {
+    header "droidtomac_macos.h"
     export *
 }

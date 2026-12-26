@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct MenuBarPopoverView: View {
-    @ObservedObject var bridge: DroidMicBridge
+    @ObservedObject var bridge: DroidToMacBridge
     @ObservedObject var l10n: LocalizationManager = .shared
     let onQuit: () -> Void
 
@@ -469,7 +469,7 @@ struct MenuBarPopoverView: View {
                 ) {
                     if !bridge.hasBlackHoleDevice {
                         Text(l10n.string("output.blackhole_not_installed"))
-                            .tag(DroidMicBridge.blackHoleDefaultSelection)
+                            .tag(DroidToMacBridge.blackHoleDefaultSelection)
                     }
                     ForEach(bridge.outputDevices) { device in
                         Text(device.isBlackHole ? l10n.format("output.virtual_mic_fmt", device.name) : device.name)

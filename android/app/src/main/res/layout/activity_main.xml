@@ -26,50 +26,59 @@
             android:id="@+id/textWordmark"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
             android:letterSpacing="-0.025"
+            android:maxLines="1"
+            android:singleLine="true"
             android:text="@string/app_name"
             android:textColor="@color/ink_primary"
-            android:textSize="17sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
-        <Space
+        <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
-        <LinearLayout
-            android:id="@+id/buttonMacSelector"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:background="@drawable/bg_ripple_pill_subtle"
-            android:clickable="true"
-            android:contentDescription="@string/mac_selector_cd"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="10dp">
-
-            <TextView
-                android:id="@+id/textMacSelector"
+            <LinearLayout
+                android:id="@+id/buttonMacSelector"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="200dp"
-                android:text="@string/mac_selector_searching"
-                android:textColor="@color/ink_secondary"
-                android:textSize="13sp"
-                android:textStyle="normal" />
+                android:layout_height="40dp"
+                android:layout_gravity="end|center_vertical"
+                android:background="@drawable/bg_ripple_pill_subtle"
+                android:clickable="true"
+                android:contentDescription="@string/mac_selector_cd"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp">
 
-            <ImageView
-                android:id="@+id/iconMacChevron"
-                android:layout_width="16dp"
-                android:layout_height="16dp"
-                android:layout_marginStart="4dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_chevron_down"
-                app:tint="@color/ink_secondary" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/textMacSelector"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="200dp"
+                    android:text="@string/mac_selector_searching"
+                    android:textColor="@color/ink_secondary"
+                    android:textSize="13sp"
+                    android:textStyle="normal" />
+
+                <ImageView
+                    android:id="@+id/iconMacChevron"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_down"
+                    app:tint="@color/ink_secondary" />
+            </LinearLayout>
+        </FrameLayout>
     </LinearLayout>
 
     <!-- Editorial Hero Typography Block (fixed geometry & unclipped children for live dot glow) -->
@@ -196,7 +205,7 @@
         android:layout_weight="1"
         android:paddingHorizontal="20dp">
 
-        <com.droidmic.android.ui.LevelMeterView
+        <com.droidtomac.mic.ui.LevelMeterView
             android:id="@+id/levelMeterView"
             android:layout_width="match_parent"
             android:layout_height="208dp"

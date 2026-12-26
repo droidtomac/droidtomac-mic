@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/droidmic-protocol",
-    "crates/droidmic-core",
-    "crates/droidmic-macos-ffi",
-    "crates/droidmic-android-ffi",
+    "crates/droidtomac-protocol",
+    "crates/droidtomac-core",
+    "crates/droidtomac-macos-ffi",
+    "crates/droidtomac-android-ffi",
 ]
 
 [workspace.package]

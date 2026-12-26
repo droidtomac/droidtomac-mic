@@ -1,16 +1,16 @@
-# DroidMic Android JNI Contract
+# DroidToMac Mic Android JNI Contract
 
-Native library: `libdroidmic_android_ffi.so` (built from `crates/droidmic-android-ffi` for `aarch64-linux-android` / `arm64-v8a`).
-Place the built `.so` at `app/src/main/jniLibs/arm64-v8a/libdroidmic_android_ffi.so`.
+Native library: `libdroidtomac_android_ffi.so` (built from `crates/droidtomac-android-ffi` for `aarch64-linux-android` / `arm64-v8a`).
+Place the built `.so` at `app/src/main/jniLibs/arm64-v8a/libdroidtomac_android_ffi.so`.
 
 ## 1. Exact Kotlin Declarations
 
 ```kotlin
-package com.droidmic.android.nativebridge
+package com.droidtomac.mic.nativebridge
 
-object DroidMicNative {
+object DroidToMacNative {
     init {
-        System.loadLibrary("droidmic_android_ffi")
+        System.loadLibrary("droidtomac_android_ffi")
     }
 
     /** Allocate a native sender handle. Returns 0L on failure. */
@@ -86,5 +86,5 @@ object DroidMicNative {
 - **Android Build:** Cross-compile with NDK API 26+ (`aarch64-linux-android26-clang`):
   ```sh
   CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android26-clang" \
-    cargo build -p droidmic-android-ffi --release --target aarch64-linux-android
+    cargo build -p droidtomac-android-ffi --release --target aarch64-linux-android
   ```

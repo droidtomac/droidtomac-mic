@@ -4,12 +4,12 @@ import SwiftUI
 
 @MainActor
 final class StatusBarController: NSObject, NSPopoverDelegate {
-    private let bridge: DroidMicBridge
+    private let bridge: DroidToMacBridge
     private let statusItem: NSStatusItem
     private let popover: NSPopover
     private var cancellables: Set<AnyCancellable> = []
 
-    init(bridge: DroidMicBridge) {
+    init(bridge: DroidToMacBridge) {
         self.bridge = bridge
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.popover = NSPopover()

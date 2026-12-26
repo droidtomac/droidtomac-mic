@@ -1,9 +1,9 @@
 import Foundation
 
-/// Publishes the `_droidmic._udp.` Bonjour service matching `docs/PROTOCOL.md`.
+/// Publishes the `_droidtomac._udp.` Bonjour service matching `docs/PROTOCOL.md`.
 @MainActor
 final class BonjourAdvertiser: NSObject {
-    static let serviceType = "_droidmic._udp."
+    static let serviceType = "_droidtomac._udp."
     static let serviceDomain = "local."
 
     private var service: NetService?

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">DroidMic</string>
+    <string name="app_name">DroidToMac Mic</string>
 
     <string name="mac_selector_searching">Finding Mac…</string>
     <string name="mac_selector_cd">Select Mac or open settings</string>
@@ -24,7 +24,7 @@
 
     <string name="section_discovered_macs">Your Mac</string>
     <string name="discovery_scanning">Looking for Macs on Wi-Fi…</string>
-    <string name="discovery_empty">Open DroidMic on your Mac to connect automatically.</string>
+    <string name="discovery_empty">Open DroidToMac Mic on your Mac to connect automatically.</string>
     <string name="discovery_refresh">Refresh</string>
 
     <string name="section_manual_connect">Manual IP &amp; Port</string>
@@ -44,7 +44,7 @@
     <string name="level_db_silence">-∞ dB</string>
     <string name="level_db_fmt">%1$.1f dB</string>
 
-    <string name="notification_channel_name">DroidMic Live Microphone</string>
+    <string name="notification_channel_name">DroidToMac Mic Live Microphone</string>
     <string name="notification_channel_desc">Shows live microphone status while connected to your Mac</string>
     <string name="notification_title_connecting">Connecting</string>
     <string name="notification_text_streaming">Streaming microphone</string>

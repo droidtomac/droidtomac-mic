@@ -191,36 +191,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
-name = "droidmic-android-ffi"
+name = "droidtomac-android-ffi"
 version = "0.1.0"
 dependencies = [
- "droidmic-core",
- "droidmic-protocol",
+ "droidtomac-core",
+ "droidtomac-protocol",
  "jni",
  "thiserror 2.0.24",
 ]
 
 [[package]]
-name = "droidmic-core"
+name = "droidtomac-core"
 version = "0.1.0"
 dependencies = [
- "droidmic-protocol",
+ "droidtomac-protocol",
  "rtrb",
  "thiserror 2.0.24",
 ]
 
 [[package]]
-name = "droidmic-macos-ffi"
+name = "droidtomac-macos-ffi"
 version = "0.1.0"
 dependencies = [
  "cpal",
- "droidmic-core",
- "droidmic-protocol",
+ "droidtomac-core",
+ "droidtomac-protocol",
  "thiserror 2.0.24",
 ]
 
 [[package]]
-name = "droidmic-protocol"
+name = "droidtomac-protocol"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.24",

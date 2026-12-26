@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.droidmic.android"
+    namespace = "com.droidtomac.mic"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.droidmic.android"
+        applicationId = "com.droidtomac.mic"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

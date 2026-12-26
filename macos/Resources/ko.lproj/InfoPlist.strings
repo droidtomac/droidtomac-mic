@@ -1,2 +1,2 @@
 /* Localized Info.plist strings (Korean) */
-"NSLocalNetworkUsageDescription" = "DroidMic은 로컬 네트워크를 사용하여 Bonjour로 이 Mac을 알리고 Android 기기에서 저지연 마이크 오디오를 수신합니다.";
+"NSLocalNetworkUsageDescription" = "DroidToMac Mic에서 로컬 네트워크를 사용하여 Bonjour로 이 Mac을 알리고 Android 기기에서 저지연 마이크 오디오를 수신합니다.";

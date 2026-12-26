@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DroidMicAndroid"
+rootProject.name = "DroidToMacMic"
 include(":app")

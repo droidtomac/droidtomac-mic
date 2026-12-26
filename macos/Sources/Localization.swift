@@ -24,7 +24,7 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 final class LocalizationManager: ObservableObject {
     static let shared = LocalizationManager()
 
-    private static let defaultsKey = "droidmic.appLanguage"
+    private static let defaultsKey = "droidtomac.appLanguage"
     private static let supportedCodes = ["en", "ko"]
 
     @Published var language: AppLanguage {

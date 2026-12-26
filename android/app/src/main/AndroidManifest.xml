@@ -22,7 +22,7 @@
         android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.DroidMic">
+        android:theme="@style/Theme.DroidToMac">
 
         <activity
             android:name=".ui.MainActivity"
@@ -36,7 +36,7 @@
         </activity>
 
         <service
-            android:name=".service.DroidMicService"
+            android:name=".service.DroidToMacService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="microphone" />

@@ -10,17 +10,17 @@
         <string>ko</string>
     </array>
     <key>CFBundleDisplayName</key>
-    <string>DroidMic</string>
+    <string>DroidToMac Mic</string>
     <key>CFBundleExecutable</key>
-    <string>DroidMic</string>
+    <string>DroidToMacMic</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.droidmic.macos</string>
+    <string>com.droidtomac.mic.macos</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>DroidMic</string>
+    <string>DroidToMac Mic</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -36,10 +36,10 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>DroidMic uses the local network to advertise this Mac via Bonjour and receive low-latency microphone audio from your Android device.</string>
+    <string>DroidToMac Mic uses the local network to advertise this Mac via Bonjour and receive low-latency microphone audio from your Android device.</string>
     <key>NSBonjourServices</key>
     <array>
-        <string>_droidmic._udp</string>
+        <string>_droidtomac._udp</string>
     </array>
 </dict>
 </plist>

@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 BUILD_TMP_DIR="$DIST_DIR/.build-macos"
-APP_BUNDLE="$DIST_DIR/DroidMic.app"
-APP_BIN="$APP_BUNDLE/Contents/MacOS/DroidMic"
+APP_BUNDLE="$DIST_DIR/DroidToMac Mic.app"
+APP_BIN="$APP_BUNDLE/Contents/MacOS/DroidToMacMic"
 INFO_PLIST_SRC="$ROOT_DIR/macos/Info.plist"
 RESOURCES_SRC="$ROOT_DIR/macos/Resources"
 APP_ICON_SRC="$RESOURCES_SRC/AppIcon.icns"
@@ -15,15 +15,15 @@ SWIFT_SOURCES=("$ROOT_DIR"/macos/Sources/*.swift)
 MACOS_DEPLOYMENT_TARGET="13.0"
 SDK_PATH="$(xcrun --show-sdk-path --sdk macosx)"
 
-echo "==> [1/6] Building Rust static library (droidmic-macos-ffi) for x86_64 and aarch64..."
+echo "==> [1/6] Building Rust static library (droidtomac-macos-ffi) for x86_64 and aarch64..."
 (
     cd "$ROOT_DIR"
-    cargo build --release -p droidmic-macos-ffi --target x86_64-apple-darwin
-    cargo build --release -p droidmic-macos-ffi --target aarch64-apple-darwin
+    cargo build --release -p droidtomac-macos-ffi --target x86_64-apple-darwin
+    cargo build --release -p droidtomac-macos-ffi --target aarch64-apple-darwin
 )
 
-RUST_LIB_X86_64="$ROOT_DIR/target/x86_64-apple-darwin/release/libdroidmic_macos_ffi.a"
-RUST_LIB_ARM64="$ROOT_DIR/target/aarch64-apple-darwin/release/libdroidmic_macos_ffi.a"
+RUST_LIB_X86_64="$ROOT_DIR/target/x86_64-apple-darwin/release/libdroidtomac_macos_ffi.a"
+RUST_LIB_ARM64="$ROOT_DIR/target/aarch64-apple-darwin/release/libdroidtomac_macos_ffi.a"
 
 for lib in "$RUST_LIB_X86_64" "$RUST_LIB_ARM64"; do
     if [[ ! -f "$lib" ]]; then
@@ -55,7 +55,7 @@ swiftc \
     "${COMMON_SWIFT_FLAGS[@]}" \
     "${SWIFT_SOURCES[@]}" \
     "$RUST_LIB_X86_64" \
-    -o "$BUILD_TMP_DIR/DroidMic-x86_64"
+    -o "$BUILD_TMP_DIR/DroidToMacMic-x86_64"
 
 echo "==> [3/6] Compiling Swift macOS app for arm64-apple-macos${MACOS_DEPLOYMENT_TARGET}..."
 swiftc \
@@ -63,15 +63,15 @@ swiftc \
     "${COMMON_SWIFT_FLAGS[@]}" \
     "${SWIFT_SOURCES[@]}" \
     "$RUST_LIB_ARM64" \
-    -o "$BUILD_TMP_DIR/DroidMic-arm64"
+    -o "$BUILD_TMP_DIR/DroidToMacMic-arm64"
 
-echo "==> [4/6] Creating Universal Binary and assembling dist/DroidMic.app..."
+echo "==> [4/6] Creating Universal Binary and assembling dist/DroidToMac Mic.app..."
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 lipo -create \
-    "$BUILD_TMP_DIR/DroidMic-x86_64" \
-    "$BUILD_TMP_DIR/DroidMic-arm64" \
+    "$BUILD_TMP_DIR/DroidToMacMic-x86_64" \
+    "$BUILD_TMP_DIR/DroidToMacMic-arm64" \
     -output "$APP_BIN"
 
 chmod +x "$APP_BIN"
@@ -97,10 +97,10 @@ done
 # Clean intermediate single-arch binaries
 rm -rf "$BUILD_TMP_DIR"
 
-echo "==> [5/6] Ad-hoc signing dist/DroidMic.app..."
+echo "==> [5/6] Ad-hoc signing dist/DroidToMac Mic.app..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 
-echo "==> [6/6] Verifying Universal Binary architectures and code signature..."
+echo "==> [6/6] Verifying Universal Binary architectures, code signature, and smoke test..."
 LIPO_OUT="$(lipo -info "$APP_BIN")"
 echo "    $LIPO_OUT"
 if [[ "$LIPO_OUT" != *"x86_64"* ]] || [[ "$LIPO_OUT" != *"arm64"* ]]; then
@@ -109,5 +109,6 @@ if [[ "$LIPO_OUT" != *"x86_64"* ]] || [[ "$LIPO_OUT" != *"arm64"* ]]; then
 fi
 
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+"$APP_BIN" --smoke-test
 
 echo "==> Built Universal Binary app successfully: $APP_BUNDLE"

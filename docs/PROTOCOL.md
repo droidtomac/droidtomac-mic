@@ -1,4 +1,4 @@
-# DroidMic Wire Protocol & Discovery Specification (v1)
+# DroidToMac Mic Wire Protocol & Discovery Specification (v1)
 
 ## 1. Transport & Audio Format
 
@@ -13,7 +13,7 @@ All multi-byte integers and PCM16 samples are encoded in **little-endian** byte 
 
 | Offset | Size | Field               | Type     | Description |
 |--------|------|---------------------|----------|-------------|
-| `0`    | 4    | `magic`             | `[u8; 4]`| ASCII `"DMIC"` (`0x44 0x4D 0x49 0x43`) |
+| `0`    | 4    | `magic`             | `[u8; 4]`| ASCII `"DTMM"` (`0x44 0x54 0x4D 0x4D`) |
 | `4`    | 1    | `version`           | `u8`     | Protocol version (`1`) |
 | `5`    | 1    | `packet_type`       | `u8`     | `1` = Audio, `2` = Heartbeat, `3` = ControlAck, `4` = Disconnect |
 | `6`    | 1    | `flags`             | `u8`     | Bit `0` (`0x01`): `FLAG_MUTED` (sender mic muted). Bits `1..7`: reserved (`0`) |
@@ -30,9 +30,9 @@ All multi-byte integers and PCM16 samples are encoded in **little-endian** byte 
 
 1. **Discovery (mDNS / Bonjour):**
    - macOS receiver binds a UDP socket (configurable port or `0` for OS-assigned ephemeral port) and publishes a Bonjour service:
-     - **Service Type:** `_droidmic._udp.`
+     - **Service Type:** `_droidtomac._udp.`
      - **Domain:** `local.`
-     - **Port:** Actual UDP port returned by `droidmic_get_bound_port()`.
+     - **Port:** Actual UDP port returned by `droidtomac_get_bound_port()`.
      - **TXT Records:**
        - `v=1` — Protocol version
        - `sr=48000` — Preferred sample rate (Hz)
@@ -40,7 +40,7 @@ All multi-byte integers and PCM16 samples are encoded in **little-endian** byte 
        - `frame=480` — Preferred frame size (samples per channel)
        - `proto=pcm16le` — Sample encoding
        - `name=<Mac Display Name>` — Human-readable receiver name for Android picker
-   - Android discovers `_droidmic._udp.` via `NsdManager`, resolves host IP + port, and starts sending UDP packets.
+   - Android discovers `_droidtomac._udp.` via `NsdManager`, resolves host IP + port, and starts sending UDP packets.
 
 2. **Session Start (`Audio` / `Heartbeat`):**
    - On connect, Android picks a fresh non-zero `session_id`, resets `seq = 0` and `timestamp_samples = 0`, and sends an initial `Heartbeat` (optional) followed by 10 ms `Audio` packets.

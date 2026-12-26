@@ -1,41 +1,41 @@
-# DroidMic for Mac
+# DroidToMac Mic
 
 Low-latency wireless Android-to-macOS external microphone powered by a shared Rust audio core, a native Swift menu bar app (Intel + Apple Silicon Universal Binary), and a zero-GC Kotlin Foreground Service Android app.
 
 ## Architecture
 
 ```text
-Android (Galaxy / arm64-v8a)                       macOS (x86_64 + arm64 Universal)
-┌──────────────────────────────────┐               ┌────────────────────────────────────────┐
-│ Kotlin UI + Foreground Service   │               │ Swift Menu Bar App (DroidMic.app)      │
-│  • NsdManager (_droidmic._udp.)  │   mDNS/UDP    │  • Bonjour (_droidmic._udp.)           │
-│  • AudioRecord 48kHz Mono PCM16  │ ────────────► │  • Live Level Meter, Mute, Gain, Stats │
-│  • Zero-GC capture loop (10 ms)  │  (PCM16LE)    │  • BlackHole 2ch device guard          │
-├──────────────────────────────────┤               ├────────────────────────────────────────┤
-│ crates/droidmic-android-ffi (.so)│               │ crates/droidmic-macos-ffi (.a + C-ABI) │
-└───────────────┬──────────────────┘               └───────────────────┬────────────────────┘
-                │                                                      │
-                ▼                                                      ▼
-        ┌──────────────────────────────────────────────────────────────────────┐
-        │ Shared Rust Workspace: crates/droidmic-protocol + crates/droidmic-core │
-        │  • 32-byte "DMIC" UDP header (MTU <= 1200 B, zero-alloc encode/decode) │
-        │  • Lock-free SPSC ring buffer (rtrb)                                   │
-        │  • Adaptive jitter buffer (20–80 ms), packet reordering, smooth PLC    │
-        │  • EMA + PI clock drift compensation & cubic Hermite resampling        │
-        │  • Click-free 5 ms gain/mute ramp, soft clipper, atomic RMS/Peak meter │
-        └──────────────────────────────────────────────────────────────────────┘
-                                                                       │
-                                                                       ▼
-                                                            BlackHole 2ch Driver
-                                                    (Select as Mic in macOS / Zoom / Meet)
+Android (Galaxy / arm64-v8a)                         macOS (x86_64 + arm64 Universal)
+┌────────────────────────────────────┐               ┌──────────────────────────────────────────────┐
+│ Kotlin UI + Foreground Service     │               │ Swift Menu Bar App (DroidToMac Mic.app)      │
+│  • NsdManager (_droidtomac._udp.)  │   mDNS/UDP    │  • Bonjour (_droidtomac._udp.)               │
+│  • AudioRecord 48kHz Mono PCM16    │ ────────────► │  • Live Level Meter, Mute, Gain, Stats       │
+│  • Zero-GC capture loop (10 ms)    │  (PCM16LE)    │  • BlackHole 2ch device guard                │
+├────────────────────────────────────┤               ├──────────────────────────────────────────────┤
+│ crates/droidtomac-android-ffi (.so)│               │ crates/droidtomac-macos-ffi (.a + C-ABI)     │
+└─────────────────┬──────────────────┘               └──────────────────────┬───────────────────────┘
+                  │                                                         │
+                  ▼                                                         ▼
+        ┌──────────────────────────────────────────────────────────────────────────┐
+        │ Shared Rust Workspace: crates/droidtomac-protocol + crates/droidtomac-core│
+        │  • 32-byte "DTMM" UDP header (MTU <= 1200 B, zero-alloc encode/decode)   │
+        │  • Lock-free SPSC ring buffer (rtrb)                                     │
+        │  • Adaptive jitter buffer (20–80 ms), packet reordering, smooth PLC      │
+        │  • EMA + PI clock drift compensation & cubic Hermite resampling          │
+        │  • Click-free 5 ms gain/mute ramp, soft clipper, atomic RMS/Peak meter   │
+        └──────────────────────────────────────────────────────────────────────────┘
+                                                                            │
+                                                                            ▼
+                                                                 BlackHole 2ch Driver
+                                                         (Select as Mic in macOS / Zoom / Meet)
 ```
 
 ### Repository Layout
 
-- `crates/droidmic-protocol/` — Zero-allocation binary UDP packet encoder/decoder (`"DMIC"` v1, 48 kHz mono PCM16LE, 480-sample / 10 ms frames). See [docs/PROTOCOL.md](docs/PROTOCOL.md).
-- `crates/droidmic-core/` — Lock-free ring buffer, adaptive jitter buffer + PLC, clock drift controller + Hermite resampler, and DSP/metering utilities.
-- `crates/droidmic-macos-ffi/` — macOS `staticlib` C-FFI (`include/droidmic_macos.h`, `include/module.modulemap`) with `cpal` CoreAudio output strictly targeting `BlackHole 2ch` by default (never silently falling back to built-in speakers).
-- `crates/droidmic-android-ffi/` — Android `cdylib` JNI bindings (`com.droidmic.android.nativebridge.DroidMicNative`). See [docs/JNI_CONTRACT.md](docs/JNI_CONTRACT.md).
+- `crates/droidtomac-protocol/` — Zero-allocation binary UDP packet encoder/decoder (`"DTMM"` v1, 48 kHz mono PCM16LE, 480-sample / 10 ms frames). See [docs/PROTOCOL.md](docs/PROTOCOL.md).
+- `crates/droidtomac-core/` — Lock-free ring buffer, adaptive jitter buffer + PLC, clock drift controller + Hermite resampler, and DSP/metering utilities.
+- `crates/droidtomac-macos-ffi/` — macOS `staticlib` C-FFI (`include/droidtomac_macos.h`, `include/module.modulemap`) with `cpal` CoreAudio output strictly targeting `BlackHole 2ch` by default (never silently falling back to built-in speakers).
+- `crates/droidtomac-android-ffi/` — Android `cdylib` JNI bindings (`com.droidtomac.mic.nativebridge.DroidToMacNative`). See [docs/JNI_CONTRACT.md](docs/JNI_CONTRACT.md).
 - `macos/` — Native Swift/SwiftUI macOS menu bar app (`NSStatusItem` + popover, Bonjour advertising, gain/mute controls, live stats).
 - `android/` — Kotlin Android app with microphone Foreground Service, partial WakeLock, `NsdManager` auto-discovery, manual `host:port` override, and live RMS/Peak meter.
 - `scripts/` — Reproducible build scripts for macOS (`build-macos.sh`) and Android (`build-android.sh`).
@@ -64,10 +64,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 ./scripts/build-macos.sh
 ```
 
-Produces `dist/DroidMic.app` containing a Universal (`x86_64` + `arm64`) binary, ad-hoc signed and ready to launch. You can also run its built-in headless smoke test:
+Produces `dist/DroidToMac Mic.app` containing a Universal (`x86_64` + `arm64`) binary, ad-hoc signed and ready to launch. You can also run its built-in headless smoke test:
 
 ```sh
-./dist/DroidMic.app/Contents/MacOS/DroidMic --smoke-test
+"./dist/DroidToMac Mic.app/Contents/MacOS/DroidToMacMic" --smoke-test
 ```
 
 ### 3. Build Android APK (`arm64-v8a`)
@@ -76,7 +76,7 @@ Produces `dist/DroidMic.app` containing a Universal (`x86_64` + `arm64`) binary,
 ./scripts/build-android.sh
 ```
 
-Cross-compiles `libdroidmic_android_ffi.so`, stages it into `android/app/src/main/jniLibs/arm64-v8a/`, runs `:app:testDebugUnitTest`, and produces `dist/droidmic-android-arm64-v8a-debug.apk`.
+Cross-compiles `libdroidtomac_android_ffi.so`, stages it into `android/app/src/main/jniLibs/arm64-v8a/`, runs `:app:testDebugUnitTest`, and produces `dist/droidtomac-mic-android-arm64-v8a-debug.apk`.
 
 ## Quickstart
 
@@ -86,14 +86,14 @@ Cross-compiles `libdroidmic_android_ffi.so`, stages it into `android/app/src/mai
    ```
 2. **Launch the macOS receiver:**
    ```sh
-   open dist/DroidMic.app
+   open "dist/DroidToMac Mic.app"
    ```
-   Click the microphone icon in the macOS menu bar and confirm it is **Listening** (advertising `_droidmic._udp.` over Bonjour) with output routed to **BlackHole 2ch**.
+   Click the microphone icon in the macOS menu bar and confirm it is **Standby** / **Listening** (advertising `_droidtomac._udp.` over Bonjour) with output routed to **BlackHole 2ch**.
 3. **Install and launch the Android app:**
    ```sh
-   adb install -r dist/droidmic-android-arm64-v8a-debug.apk
+   adb install -r dist/droidtomac-mic-android-arm64-v8a-debug.apk
    ```
-   Open **DroidMic** on your phone, grant microphone (and notification) permissions, tap your discovered Mac (or enter `IP:port` shown in the Mac menu bar), and tap **Connect**.
+   Open **DroidToMac Mic** on your phone, grant microphone (and notification) permissions, tap your discovered Mac (or enter `IP:port` shown in the Mac menu bar), and tap **Start Mic**.
 4. **Select BlackHole 2ch as your microphone on macOS:**
    - Open **System Settings → Sound → Input** and choose **BlackHole 2ch** (or select **BlackHole 2ch** directly as the microphone in Zoom, Discord, Google Meet, OBS, etc.).
    - Speak into your Android phone and verify the live level meter moves on both Android and the Mac menu bar popover.
