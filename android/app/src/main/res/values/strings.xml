@@ -8,16 +8,36 @@
     <string name="equalizer_cd">Live microphone audio level</string>
 
     <string name="kicker_standby">STANDBY</string>
+    <string name="kicker_ready">Ready</string>
+    <string name="kicker_wifi_off">Wi-Fi Off</string>
+    <string name="kicker_mac_needed">Mac App Needed</string>
     <string name="kicker_connecting">CONNECTING</string>
     <string name="kicker_live_fmt">LIVE · %1$s</string>
     <string name="kicker_muted_fmt">MUTED · %1$s</string>
     <string name="kicker_error">ERROR</string>
 
     <string name="headline_ready">Ready</string>
+    <string name="headline_wifi_needed">Wi-Fi Needed</string>
+    <string name="headline_waiting_for_mac">Waiting for Mac</string>
     <string name="headline_connecting">Connecting</string>
     <string name="headline_on_air">On Air</string>
     <string name="headline_muted">Muted</string>
     <string name="headline_error">Error</string>
+
+    <string name="readiness_wifi_cue">Connect to the same Wi-Fi as your Mac</string>
+    <string name="readiness_wifi_action">Wi-Fi Settings</string>
+    <string name="readiness_mac_cue">Open DroidToMac Mic on your Mac</string>
+
+    <string name="section_setup_status">Setup Status</string>
+    <string name="setup_check_mic">Microphone</string>
+    <string name="setup_check_wifi">Wi-Fi</string>
+    <string name="setup_check_mac">Mac App</string>
+    <string name="setup_state_allowed">Allowed</string>
+    <string name="setup_state_needed">Needed</string>
+    <string name="setup_state_connected">Connected</string>
+    <string name="setup_state_off">Off</string>
+    <string name="setup_state_available">Available</string>
+    <string name="setup_state_not_found">Not found</string>
 
     <string name="permission_banner_text">Microphone access is required to stream audio.</string>
     <string name="permission_grant_button">Allow</string>

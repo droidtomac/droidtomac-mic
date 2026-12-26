@@ -148,18 +148,76 @@
             android:textSize="38sp"
             android:textStyle="bold" />
 
-        <!-- Reserved Error Slot (INVISIBLE when clear so equalizer never shifts vertically) -->
-        <TextView
-            android:id="@+id/textErrorBanner"
+        <!-- Reserved Feedback Slot (fixed minHeight so toggling readiness cue or error never shifts equalizer) -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:lineSpacingExtra="2dp"
-            android:maxLines="2"
-            android:minHeight="36dp"
-            android:textColor="@color/status_error_text"
-            android:textSize="13sp"
-            android:visibility="invisible" />
+            android:layout_marginTop="10dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:minHeight="46dp">
+
+            <TextView
+                android:id="@+id/textErrorBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="2"
+                android:textColor="@color/status_error_text"
+                android:textSize="13sp"
+                android:visibility="invisible" />
+
+            <!-- Style 1 Exception-Only 1-Line Amber Inline Cue (INVISIBLE when ready or streaming) -->
+            <LinearLayout
+                android:id="@+id/layoutReadinessCue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:background="@drawable/bg_readiness_cue_amber"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical"
+                android:minHeight="44dp"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="6dp"
+                android:visibility="invisible">
+
+                <View
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_checklist_dot_warning" />
+
+                <TextView
+                    android:id="@+id/textReadinessCue"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/ink_primary"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:id="@+id/buttonReadinessAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_readiness_pill_amber"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:paddingHorizontal="12dp"
+                    android:textColor="@color/ink_on_light"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
 
         <!-- Minimal Permission Row (ONLY visible when RECORD_AUDIO is missing) -->
         <LinearLayout

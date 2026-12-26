@@ -5,12 +5,14 @@ import SwiftUI
 @MainActor
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let bridge: DroidToMacBridge
+    private let inputMonitor: SystemAudioInputMonitor
     private let statusItem: NSStatusItem
     private let popover: NSPopover
     private var cancellables: Set<AnyCancellable> = []
 
-    init(bridge: DroidToMacBridge) {
+    init(bridge: DroidToMacBridge, inputMonitor: SystemAudioInputMonitor) {
         self.bridge = bridge
+        self.inputMonitor = inputMonitor
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.popover = NSPopover()
 
@@ -30,6 +32,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let hostingController = NSHostingController(
             rootView: MenuBarPopoverView(
                 bridge: bridge,
+                inputMonitor: inputMonitor,
                 onQuit: { NSApp.terminate(nil) }
             )
         )
@@ -221,6 +224,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     func popoverDidShow(_ notification: Notification) {
         bridge.setPopoverOpen(true)
+        inputMonitor.refresh()
     }
 
     func popoverDidClose(_ notification: Notification) {

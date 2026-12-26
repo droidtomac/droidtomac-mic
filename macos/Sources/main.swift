@@ -71,7 +71,11 @@ private func runSmokeTest() -> Int32 {
         return 7
     }
 
-    // 5. Verify bundled en & ko localizations load cleanly when run inside DroidToMac Mic.app
+    // 5. Verify CoreAudio default input monitoring (read-only — never mutate audio settings in smoke-test)
+    let inputMonitor = SystemAudioInputMonitor()
+    print("[DroidToMac Mic smoke-test] Default input device='\(inputMonitor.currentDefaultInputName)' (isDefaultInputBlackHole=\(inputMonitor.isDefaultInputBlackHole), blackHoleInputAvailable=\(inputMonitor.blackHoleInputDeviceID != nil))")
+
+    // 6. Verify bundled en & ko localizations load cleanly when run inside DroidToMac Mic.app
     if let enBundle = LocalizationManager.bundle(forCode: "en"),
        let koBundle = LocalizationManager.bundle(forCode: "ko") {
         let enTitle = enBundle.localizedString(forKey: "action.open_sound_settings", value: "", table: nil)

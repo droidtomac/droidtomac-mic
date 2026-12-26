@@ -64,6 +64,19 @@
 "output.non_blackhole_warning_fmt" = "Output is set to \"%@\", which may cause speaker echo.";
 "output.switch_to_fmt" = "Switch to %@";
 
+"setup.status_title" = "Setup Status";
+"setup.input_not_blackhole" = "Mac input isn't set to BlackHole 2ch";
+"setup.action_switch_now" = "Switch";
+"setup.action_switch_inline" = "Switch";
+"setup.check_blackhole" = "BlackHole 2ch Driver";
+"setup.check_default_input" = "Mac Default Mic Input";
+"setup.check_receiver" = "Wi-Fi Receiver";
+"setup.state_installed" = "Installed";
+"setup.state_missing" = "Not installed";
+"setup.state_active" = "Active";
+"setup.state_paused" = "Paused";
+"setup.state_unknown_device" = "None";
+
 "language.title" = "Language";
 "language.system" = "System";
 "language.korean" = "한국어";

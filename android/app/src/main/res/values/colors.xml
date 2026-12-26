@@ -20,6 +20,9 @@
     <!-- Editorial Status Indicators -->
     <color name="status_live">#EF4444</color>
     <color name="status_live_glow">#4DEF4444</color>
+    <color name="status_ready">#22C55E</color>
+    <color name="status_warning">#F59E0B</color>
+    <color name="cue_amber_bg">#1FF59E0B</color>
     <color name="status_connecting">#F59E0B</color>
     <color name="status_idle">#52525B</color>
     <color name="status_muted">#A1A1AA</color>

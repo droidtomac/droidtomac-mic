@@ -64,6 +64,19 @@
 "output.non_blackhole_warning_fmt" = "\"%@\" 출력이 선택되어 스피커 하울링이 발생할 수 있습니다.";
 "output.switch_to_fmt" = "%@(으)로 전환";
 
+"setup.status_title" = "환경 점검";
+"setup.input_not_blackhole" = "Mac 입력이 BlackHole 2ch가 아닙니다";
+"setup.action_switch_now" = "바로 전환";
+"setup.action_switch_inline" = "전환";
+"setup.check_blackhole" = "BlackHole 2ch 드라이버";
+"setup.check_default_input" = "Mac 기본 마이크 입력";
+"setup.check_receiver" = "Wi-Fi 수신 대기";
+"setup.state_installed" = "설치됨";
+"setup.state_missing" = "미설치";
+"setup.state_active" = "정상";
+"setup.state_paused" = "중지됨";
+"setup.state_unknown_device" = "없음";
+
 "language.title" = "언어";
 "language.system" = "시스템";
 "language.korean" = "한국어";

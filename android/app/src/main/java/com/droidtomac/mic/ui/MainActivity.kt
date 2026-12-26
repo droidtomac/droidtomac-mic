@@ -5,12 +5,14 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -37,6 +39,7 @@ import com.droidtomac.mic.model.EndpointValidator
 import com.droidtomac.mic.model.MacEndpointResolver
 import com.droidtomac.mic.model.StreamingError
 import com.droidtomac.mic.model.StreamingSnapshot
+import com.droidtomac.mic.network.WifiStatusMonitor
 import com.droidtomac.mic.prefs.AppLanguage
 import com.droidtomac.mic.prefs.AppLanguageManager
 import com.droidtomac.mic.prefs.EndpointPreferences
@@ -55,11 +58,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var endpointPreferences: EndpointPreferences
     private lateinit var macDiscovery: MdnsMacDiscovery
+    private lateinit var wifiStatusMonitor: WifiStatusMonitor
     private lateinit var macAdapter: DiscoveredMacAdapter
 
     private var currentHost: String = ""
     private var currentPort: String = ""
+    private var isManualEndpoint: Boolean = false
     private var selectedMacLabel: String = ""
+    private var currentReadinessBanner: ReadinessBanner = ReadinessBanner.NONE
     private var suppressEndpointEditCallback = false
     private var pendingConnectAfterPermission = false
     private var isManualExpanded = false
@@ -103,10 +109,12 @@ class MainActivity : AppCompatActivity() {
 
         endpointPreferences = EndpointPreferences(this)
         macDiscovery = MdnsMacDiscovery(this)
+        wifiStatusMonitor = WifiStatusMonitor(this)
 
         val saved = endpointPreferences.load()
         currentHost = saved.host
         currentPort = saved.port
+        isManualEndpoint = saved.isManual
 
         macAdapter = DiscoveredMacAdapter { mac ->
             onMacSelected(mac)
@@ -135,12 +143,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        wifiStatusMonitor.start()
         macDiscovery.start()
         updatePermissionPrompt()
     }
 
     override fun onStop() {
         macDiscovery.stop()
+        wifiStatusMonitor.stop()
         super.onStop()
     }
 
@@ -176,6 +186,13 @@ class MainActivity : AppCompatActivity() {
         }
         binding.buttonGrantPermission.setOnClickListener {
             requestRequiredPermissions(connectAfterGrant = false)
+        }
+        binding.buttonReadinessAction.setOnClickListener {
+            when (currentReadinessBanner) {
+                ReadinessBanner.WIFI_OFF -> openWifiSettings()
+                ReadinessBanner.MAC_APP_NEEDED -> macDiscovery.refresh()
+                ReadinessBanner.NONE -> Unit
+            }
         }
         attachPressScale(binding.buttonConnectToggle, pressedScale = 0.988f)
         attachPressScale(binding.buttonMuteToggle, pressedScale = 0.98f)
@@ -235,13 +252,23 @@ class MainActivity : AppCompatActivity() {
                     DroidToMacStateRepository.state.collect { snapshot ->
                         renderStreamingState(snapshot)
                         updateSheetTelemetryAndInputLock(snapshot)
+                        updateSheetSetupChecklist(snapshot)
+                    }
+                }
+                launch {
+                    wifiStatusMonitor.isWifiConnected.collect {
+                        val snapshot = DroidToMacStateRepository.state.value
+                        renderStreamingState(snapshot)
+                        updateSheetSetupChecklist(snapshot)
                     }
                 }
                 launch {
                     macDiscovery.discoveredMacs.collect { macs ->
                         macAdapter.submitList(macs)
                         maybeAutoSelectDiscoveredMac(macs)
-                        renderStreamingState(DroidToMacStateRepository.state.value)
+                        val snapshot = DroidToMacStateRepository.state.value
+                        renderStreamingState(snapshot)
+                        updateSheetSetupChecklist(snapshot)
                         updateSheetDiscoveryViews(
                             macs = macs,
                             scanning = macDiscovery.isDiscovering.value,
@@ -318,17 +345,23 @@ class MainActivity : AppCompatActivity() {
         sheetBinding.editHost.doAfterTextChanged { editable ->
             if (!suppressEndpointEditCallback) {
                 currentHost = editable?.toString().orEmpty()
+                isManualEndpoint = currentHost.trim().isNotEmpty()
                 selectedMacLabel = ""
                 persistManualInputs()
-                renderStreamingState(DroidToMacStateRepository.state.value)
+                val snapshot = DroidToMacStateRepository.state.value
+                renderStreamingState(snapshot)
+                updateSheetSetupChecklist(snapshot)
             }
         }
         sheetBinding.editPort.doAfterTextChanged { editable ->
             if (!suppressEndpointEditCallback) {
                 currentPort = editable?.toString().orEmpty()
+                isManualEndpoint = currentHost.trim().isNotEmpty()
                 selectedMacLabel = ""
                 persistManualInputs()
-                renderStreamingState(DroidToMacStateRepository.state.value)
+                val snapshot = DroidToMacStateRepository.state.value
+                renderStreamingState(snapshot)
+                updateSheetSetupChecklist(snapshot)
             }
         }
 
@@ -350,7 +383,9 @@ class MainActivity : AppCompatActivity() {
             macs = macDiscovery.discoveredMacs.value,
             scanning = macDiscovery.isDiscovering.value,
         )
-        updateSheetTelemetryAndInputLock(DroidToMacStateRepository.state.value)
+        val snapshot = DroidToMacStateRepository.state.value
+        updateSheetTelemetryAndInputLock(snapshot)
+        updateSheetSetupChecklist(snapshot)
 
         dialog.show()
     }
@@ -458,6 +493,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applySelectedMac(mac: DiscoveredMac) {
         selectedMacLabel = mac.displayName
+        isManualEndpoint = false
         val targetHost = mac.host
         val targetPort = mac.port.toString()
         if (currentHost != targetHost || currentPort != targetPort) {
@@ -478,8 +514,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun persistManualInputs() {
-        endpointPreferences.save(currentHost, currentPort)
+        endpointPreferences.save(currentHost, currentPort, isManual = isManualEndpoint)
         macAdapter.setSelectedEndpoint(currentHost, currentPort)
+    }
+
+    private fun hasValidManualHost(): Boolean {
+        if (!isManualEndpoint) return false
+        val host = currentHost.trim()
+        val port = EndpointValidator.parsePort(currentPort.trim())
+        return EndpointValidator.isValid(host, port)
+    }
+
+    private fun evaluateReadiness(snapshot: StreamingSnapshot): SetupReadinessState =
+        SetupReadinessPolicy.evaluate(
+            hasMicPermission = hasMicPermission(),
+            isWifiConnected = wifiStatusMonitor.isWifiConnected.value,
+            hasDiscoveredMac = macDiscovery.discoveredMacs.value.isNotEmpty(),
+            hasManualHost = hasValidManualHost(),
+            isStreamingOrConnecting = snapshot.isStreamingOrConnecting,
+        )
+
+    private fun updateSheetSetupChecklist(snapshot: StreamingSnapshot) {
+        val sheet = activeSheetBinding ?: return
+        val readiness = evaluateReadiness(snapshot)
+        val okColor = ContextCompat.getColor(this, R.color.ink_primary)
+        val warnColor = ContextCompat.getColor(this, R.color.status_warning)
+
+        sheet.dotSetupMic.setBackgroundResource(
+            if (readiness.micOk) R.drawable.bg_checklist_dot_ready else R.drawable.bg_checklist_dot_warning,
+        )
+        sheet.textSetupMicStatus.setText(
+            if (readiness.micOk) R.string.setup_state_allowed else R.string.setup_state_needed,
+        )
+        sheet.textSetupMicStatus.setTextColor(if (readiness.micOk) okColor else warnColor)
+
+        sheet.dotSetupWifi.setBackgroundResource(
+            if (readiness.wifiOk) R.drawable.bg_checklist_dot_ready else R.drawable.bg_checklist_dot_warning,
+        )
+        sheet.textSetupWifiStatus.setText(
+            if (readiness.wifiOk) R.string.setup_state_connected else R.string.setup_state_off,
+        )
+        sheet.textSetupWifiStatus.setTextColor(if (readiness.wifiOk) okColor else warnColor)
+
+        sheet.dotSetupMac.setBackgroundResource(
+            if (readiness.macOk) R.drawable.bg_checklist_dot_ready else R.drawable.bg_checklist_dot_warning,
+        )
+        sheet.textSetupMacStatus.setText(
+            if (readiness.macOk) R.string.setup_state_available else R.string.setup_state_not_found,
+        )
+        sheet.textSetupMacStatus.setTextColor(if (readiness.macOk) okColor else warnColor)
+    }
+
+    private fun openWifiSettings() {
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+            }
+            add(Intent(Settings.ACTION_WIFI_SETTINGS))
+            add(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }
+        for (intent in candidates) {
+            if (runCatching { startActivity(intent) }.isSuccess) {
+                return
+            }
+        }
     }
 
     private fun connectFromInputs() {
@@ -525,7 +623,9 @@ class MainActivity : AppCompatActivity() {
                 (trimmedPort.isEmpty() || it.port.toString() == trimmedPort)
         }
         if (matched != null) return matched.displayName
-        if (trimmedHost.isNotEmpty() && EndpointValidator.isValid(trimmedHost, EndpointValidator.parsePort(trimmedPort))) {
+        if (isManualEndpoint && trimmedHost.isNotEmpty() &&
+            EndpointValidator.isValid(trimmedHost, EndpointValidator.parsePort(trimmedPort))
+        ) {
             return trimmedHost
         }
         return discovered.firstOrNull()?.displayName
@@ -542,7 +642,10 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.US, "%02d:%02d", mins, secs)
     }
 
-    private fun renderKicker(snapshot: StreamingSnapshot) {
+    private fun renderKicker(
+        snapshot: StreamingSnapshot,
+        readiness: SetupReadinessState = evaluateReadiness(snapshot),
+    ) {
         val isLive = snapshot.connectionState == ConnectionState.CONNECTED && !snapshot.isMuted
         val isMutedLive = snapshot.connectionState == ConnectionState.CONNECTED && snapshot.isMuted
 
@@ -551,6 +654,8 @@ class MainActivity : AppCompatActivity() {
             isMutedLive -> R.color.status_muted
             snapshot.connectionState == ConnectionState.CONNECTING -> R.color.status_connecting
             snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
+            readiness.readinessBanner != ReadinessBanner.NONE -> R.color.status_warning
+            readiness.isFullyReady -> R.color.status_ready
             else -> R.color.status_idle
         }
         statusDotDrawable.setColor(ContextCompat.getColor(this, dotColorRes))
@@ -561,6 +666,9 @@ class MainActivity : AppCompatActivity() {
             isMutedLive -> getString(R.string.kicker_muted_fmt, formatElapsed(snapshot.sessionStartedAtMs))
             snapshot.connectionState == ConnectionState.CONNECTING -> getString(R.string.kicker_connecting)
             snapshot.connectionState == ConnectionState.ERROR -> getString(R.string.kicker_error)
+            readiness.readinessBanner == ReadinessBanner.WIFI_OFF -> getString(R.string.kicker_wifi_off)
+            readiness.readinessBanner == ReadinessBanner.MAC_APP_NEEDED -> getString(R.string.kicker_mac_needed)
+            readiness.isFullyReady -> getString(R.string.kicker_ready)
             else -> getString(R.string.kicker_standby)
         }
         val kickerColorRes = when {
@@ -568,6 +676,8 @@ class MainActivity : AppCompatActivity() {
             isMutedLive -> R.color.ink_secondary
             snapshot.connectionState == ConnectionState.CONNECTING -> R.color.status_connecting
             snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
+            readiness.readinessBanner != ReadinessBanner.NONE -> R.color.status_warning
+            readiness.isFullyReady -> R.color.ink_secondary
             else -> R.color.ink_tertiary
         }
         binding.textKicker.text = kickerText
@@ -575,6 +685,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderStreamingState(snapshot: StreamingSnapshot) {
+        val readiness = evaluateReadiness(snapshot)
+        currentReadinessBanner = readiness.readinessBanner
+
         // 1. Top-right Mac Selector
         val targetName = resolveTargetName(snapshot)
         if (targetName != null) {
@@ -590,10 +703,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 2. Hero Kicker + Giant Bold Headline
-        renderKicker(snapshot)
+        renderKicker(snapshot, readiness)
 
         val headlineRes = when (snapshot.connectionState) {
-            ConnectionState.DISCONNECTED -> R.string.headline_ready
+            ConnectionState.DISCONNECTED -> when (readiness.readinessBanner) {
+                ReadinessBanner.WIFI_OFF -> R.string.headline_wifi_needed
+                ReadinessBanner.MAC_APP_NEEDED -> R.string.headline_waiting_for_mac
+                ReadinessBanner.NONE -> R.string.headline_ready
+            }
             ConnectionState.CONNECTING -> R.string.headline_connecting
             ConnectionState.CONNECTED ->
                 if (snapshot.isMuted) R.string.headline_muted else R.string.headline_on_air
@@ -601,14 +718,34 @@ class MainActivity : AppCompatActivity() {
         }
         binding.textHeadline.setText(headlineRes)
 
-        // 3. Reserved Error Line (INVISIBLE when clear so equalizer never shifts)
+        // 3. Reserved Feedback Slot (Error OR Style 1 Exception-Only 1-Line Amber Cue; INVISIBLE when ready)
         val error = snapshot.error
         if (error != null) {
             binding.textErrorBanner.visibility = View.VISIBLE
             binding.textErrorBanner.text = StreamingErrorFormatter.format(this, error)
+            binding.layoutReadinessCue.visibility = View.INVISIBLE
+            binding.buttonReadinessAction.isEnabled = false
         } else {
             binding.textErrorBanner.visibility = View.INVISIBLE
             binding.textErrorBanner.text = ""
+            when (readiness.readinessBanner) {
+                ReadinessBanner.WIFI_OFF -> {
+                    binding.layoutReadinessCue.visibility = View.VISIBLE
+                    binding.buttonReadinessAction.isEnabled = true
+                    binding.textReadinessCue.setText(R.string.readiness_wifi_cue)
+                    binding.buttonReadinessAction.setText(R.string.readiness_wifi_action)
+                }
+                ReadinessBanner.MAC_APP_NEEDED -> {
+                    binding.layoutReadinessCue.visibility = View.VISIBLE
+                    binding.buttonReadinessAction.isEnabled = true
+                    binding.textReadinessCue.setText(R.string.readiness_mac_cue)
+                    binding.buttonReadinessAction.setText(R.string.discovery_refresh)
+                }
+                ReadinessBanner.NONE -> {
+                    binding.layoutReadinessCue.visibility = View.INVISIBLE
+                    binding.buttonReadinessAction.isEnabled = false
+                }
+            }
         }
 
         // 4. Centerpiece Colored Vertical Equalizer
@@ -739,6 +876,9 @@ class MainActivity : AppCompatActivity() {
     private fun updatePermissionPrompt() {
         binding.layoutPermissionPrompt.visibility =
             if (hasMicPermission()) View.GONE else View.VISIBLE
+        val snapshot = DroidToMacStateRepository.state.value
+        renderStreamingState(snapshot)
+        updateSheetSetupChecklist(snapshot)
     }
 
     private fun requestRequiredPermissions(connectAfterGrant: Boolean) {

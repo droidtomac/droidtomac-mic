@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuBarPopoverView: View {
     @ObservedObject var bridge: DroidToMacBridge
+    @ObservedObject var inputMonitor: SystemAudioInputMonitor
     @ObservedObject var l10n: LocalizationManager = .shared
     let onQuit: () -> Void
 
@@ -20,8 +21,23 @@ struct MenuBarPopoverView: View {
     private let inkOnLight = Color(red: 0x09 / 255.0, green: 0x09 / 255.0, blue: 0x09 / 255.0)
     private let hairlineColor = Color.white.opacity(0.10)
     private let liveRed = Color(red: 0xEF / 255.0, green: 0x44 / 255.0, blue: 0x44 / 255.0)
+    private let readyGreen = Color(red: 0x22 / 255.0, green: 0xC5 / 255.0, blue: 0x5E / 255.0)
     private let warningAmber = Color(red: 0xF5 / 255.0, green: 0x9E / 255.0, blue: 0x0B / 255.0)
     private let errorCoral = Color(red: 0xFF / 255.0, green: 0x45 / 255.0, blue: 0x3A / 255.0)
+
+    private var isSetupReady: Bool {
+        !bridge.isBlackHoleMissing
+            && bridge.hasBlackHoleDevice
+            && inputMonitor.isDefaultInputBlackHole
+            && bridge.isRunning
+    }
+
+    private var shouldShowInputSwitchCue: Bool {
+        !bridge.isBlackHoleMissing
+            && bridge.hasBlackHoleDevice
+            && bridge.isRunning
+            && !inputMonitor.isDefaultInputBlackHole
+    }
 
     private var headlineText: String {
         if bridge.isBlackHoleMissing || bridge.stats.state == .error {
@@ -78,6 +94,8 @@ struct MenuBarPopoverView: View {
             } else if let error = bridge.errorMessage, !error.isEmpty {
                 hairline
                 genericErrorSection(message: error)
+            } else if shouldShowInputSwitchCue {
+                defaultInputSwitchCueSection
             }
 
             if bridge.isNonBlackHoleSelected {
@@ -154,19 +172,25 @@ struct MenuBarPopoverView: View {
                                 .frame(width: 16, height: 16)
                         }
                         Circle()
-                            .fill(bridge.isMuted ? inkSecondary : liveRed)
+                            .fill(
+                                bridge.isConnected
+                                    ? (bridge.isMuted ? inkSecondary : liveRed)
+                                    : readyGreen
+                            )
                             .frame(width: 7, height: 7)
                     }
                     .frame(width: 16, height: 16)
 
-                    Text(bridge.formattedSessionDuration)
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(bridge.isMuted ? inkSecondary : inkPrimary)
-                        .fixedSize(horizontal: true, vertical: false)
+                    if bridge.isConnected {
+                        Text(bridge.formattedSessionDuration)
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(bridge.isMuted ? inkSecondary : inkPrimary)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
                 .frame(minWidth: 68, minHeight: 26, alignment: .trailing)
-                .opacity(bridge.isConnected ? 1 : 0)
-                .accessibilityHidden(!bridge.isConnected)
+                .opacity((bridge.isConnected || isSetupReady) ? 1 : 0)
+                .accessibilityHidden(!(bridge.isConnected || isSetupReady))
 
                 Button {
                     isDetailsExpanded.toggle()
@@ -284,6 +308,42 @@ struct MenuBarPopoverView: View {
             }
             Spacer(minLength: 0)
         }
+    }
+
+    private var defaultInputSwitchCueSection: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(warningAmber)
+                .frame(width: 6, height: 6)
+
+            Text(l10n.string("setup.input_not_blackhole"))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(inkPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.84)
+
+            Spacer(minLength: 4)
+
+            Button {
+                switchDefaultInputOrOpenSettings()
+            } label: {
+                Text(l10n.string("setup.action_switch_now"))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(inkOnLight)
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(warningAmber, in: Capsule())
+            }
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            warningAmber.opacity(0.13),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
     }
 
     private var nonBlackHoleWarningSection: some View {
@@ -435,6 +495,9 @@ struct MenuBarPopoverView: View {
 
     private var detailsDrawerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            // Setup Status 3-Row Checklist (pure typography + 6pt status dots, zero card border)
+            setupChecklistSection
+
             // Output Device Picker
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -622,6 +685,105 @@ struct MenuBarPopoverView: View {
         }
     }
 
+    private var setupChecklistSection: some View {
+        let blackHoleOk = !bridge.isBlackHoleMissing && bridge.hasBlackHoleDevice
+        let inputOk = inputMonitor.isDefaultInputBlackHole
+        let receiverOk = bridge.isRunning
+        let inputValueText: String = {
+            if inputOk {
+                return inputMonitor.currentDefaultInputName.isEmpty
+                    ? "BlackHole 2ch"
+                    : inputMonitor.currentDefaultInputName
+            }
+            return inputMonitor.currentDefaultInputName.isEmpty
+                ? l10n.string("setup.state_unknown_device")
+                : inputMonitor.currentDefaultInputName
+        }()
+
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(l10n.string("setup.status_title"))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(inkTertiary)
+
+            VStack(alignment: .leading, spacing: 5) {
+                setupChecklistRow(
+                    label: l10n.string("setup.check_blackhole"),
+                    statusText: blackHoleOk
+                        ? l10n.string("setup.state_installed")
+                        : l10n.string("setup.state_missing"),
+                    isOk: blackHoleOk
+                )
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(inputOk ? readyGreen : warningAmber)
+                        .frame(width: 6, height: 6)
+
+                    Text(l10n.string("setup.check_default_input"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(inkSecondary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Text(inputValueText)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(inputOk ? inkPrimary : warningAmber)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if !inputOk && blackHoleOk {
+                        Button {
+                            switchDefaultInputOrOpenSettings()
+                        } label: {
+                            Text(l10n.string("setup.action_switch_inline"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(warningAmber)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(warningAmber.opacity(0.14), in: Capsule())
+                        }
+                        .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+
+                setupChecklistRow(
+                    label: l10n.string("setup.check_receiver"),
+                    statusText: receiverOk
+                        ? l10n.string("setup.state_active")
+                        : l10n.string("setup.state_paused"),
+                    isOk: receiverOk
+                )
+            }
+        }
+    }
+
+    private func setupChecklistRow(
+        label: String,
+        statusText: String,
+        isOk: Bool
+    ) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(isOk ? readyGreen : warningAmber)
+                .frame(width: 6, height: 6)
+
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundStyle(inkSecondary)
+                .lineLimit(1)
+
+            Spacer(minLength: 6)
+
+            Text(statusText)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isOk ? inkPrimary : warningAmber)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
     private func telemetryMetric(
         title: String,
         value: String,
@@ -642,6 +804,12 @@ struct MenuBarPopoverView: View {
     }
 
     // MARK: - Helpers
+
+    private func switchDefaultInputOrOpenSettings() {
+        if !inputMonitor.switchDefaultInputToBlackHole() {
+            openMacSoundSettings()
+        }
+    }
 
     private func openMacSoundSettings() {
         let primary = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")

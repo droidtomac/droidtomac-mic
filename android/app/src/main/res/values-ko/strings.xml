@@ -8,16 +8,36 @@
     <string name="equalizer_cd">실시간 마이크 오디오 레벨</string>
 
     <string name="kicker_standby">대기 중</string>
+    <string name="kicker_ready">준비 완료</string>
+    <string name="kicker_wifi_off">Wi-Fi 꺼짐</string>
+    <string name="kicker_mac_needed">Mac 앱 필요</string>
     <string name="kicker_connecting">연결 중</string>
     <string name="kicker_live_fmt">LIVE · %1$s</string>
     <string name="kicker_muted_fmt">음소거 · %1$s</string>
     <string name="kicker_error">오류</string>
 
     <string name="headline_ready">준비됨</string>
+    <string name="headline_wifi_needed">Wi-Fi 필요</string>
+    <string name="headline_waiting_for_mac">Mac 대기 중</string>
     <string name="headline_connecting">연결 중</string>
     <string name="headline_on_air">전송 중</string>
     <string name="headline_muted">음소거</string>
     <string name="headline_error">오류</string>
+
+    <string name="readiness_wifi_cue">Mac과 같은 Wi-Fi에 연결해 주세요</string>
+    <string name="readiness_wifi_action">Wi-Fi 설정</string>
+    <string name="readiness_mac_cue">Mac에서 DroidToMac Mic 앱을 켜 주세요</string>
+
+    <string name="section_setup_status">환경 점검</string>
+    <string name="setup_check_mic">마이크 권한</string>
+    <string name="setup_check_wifi">Wi-Fi</string>
+    <string name="setup_check_mac">Mac 앱</string>
+    <string name="setup_state_allowed">허용됨</string>
+    <string name="setup_state_needed">필요</string>
+    <string name="setup_state_connected">연결됨</string>
+    <string name="setup_state_off">꺼짐</string>
+    <string name="setup_state_available">연결 가능</string>
+    <string name="setup_state_not_found">미감지</string>
 
     <string name="permission_banner_text">오디오를 전송하려면 마이크 권한이 필요합니다.</string>
     <string name="permission_grant_button">권한 허용</string>
