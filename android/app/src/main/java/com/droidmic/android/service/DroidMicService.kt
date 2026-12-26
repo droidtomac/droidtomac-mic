@@ -240,8 +240,14 @@ class DroidMicService : Service() {
         val targetDisplay = label.ifBlank { "$host:$port" }
         currentTargetDisplay = targetDisplay
         mutedFlag.set(false)
-        chronometerTracker.startNewSession(System.currentTimeMillis())
-        DroidMicStateRepository.setConnecting(host, port, label, muted = false)
+        val startedAtMs = chronometerTracker.startNewSession(System.currentTimeMillis())
+        DroidMicStateRepository.setConnecting(
+            host = host,
+            port = port,
+            label = label,
+            muted = false,
+            sessionStartedAtMs = startedAtMs,
+        )
 
         // Promote to foreground immediately on main thread before background connect starts.
         val initialNotification = buildNotification(

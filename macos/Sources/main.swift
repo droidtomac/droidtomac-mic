@@ -76,7 +76,7 @@ private func runSmokeTest() -> Int32 {
        let koBundle = LocalizationManager.bundle(forCode: "ko") {
         let enTitle = enBundle.localizedString(forKey: "action.open_sound_settings", value: "", table: nil)
         let koTitle = koBundle.localizedString(forKey: "action.open_sound_settings", value: "", table: nil)
-        guard enTitle == "Open Sound Settings", koTitle == "Mac 사운드 설정 열기" else {
+        guard enTitle == "Sound Settings", koTitle == "사운드 설정" else {
             fputs("[DroidMic smoke-test] FAIL: Localization lookup mismatch (en='\(enTitle)', ko='\(koTitle)')\n", stderr)
             return 8
         }

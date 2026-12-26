@@ -1,70 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DroidMic</string>
-    <string name="subtitle">Mac용 무선 마이크</string>
 
-    <string name="status_searching_mac">같은 Wi-Fi의 Mac을 찾는 중…</string>
-    <string name="status_ready_fmt">%1$s에 연결할 준비가 되었습니다</string>
-    <string name="status_connecting">연결 중…</string>
-    <string name="status_connected_fmt">%1$s에 연결됨</string>
-    <string name="status_muted_suffix"> · 음소거</string>
-    <string name="status_error_prefix">연결할 수 없습니다</string>
+    <string name="mac_selector_searching">Mac 찾는 중…</string>
+    <string name="mac_selector_cd">Mac 선택 및 설정 열기</string>
+    <string name="mac_selected_cd">선택됨</string>
+    <string name="equalizer_cd">실시간 마이크 오디오 레벨</string>
 
-    <string name="permission_banner_text">Mac으로 목소리를 전달하려면 마이크 권한이 필요합니다.</string>
-    <string name="permission_grant_button">마이크 권한 허용</string>
+    <string name="kicker_standby">대기 중</string>
+    <string name="kicker_connecting">연결 중</string>
+    <string name="kicker_live_fmt">LIVE · %1$s</string>
+    <string name="kicker_muted_fmt">음소거 · %1$s</string>
+    <string name="kicker_error">오류</string>
 
-    <string name="section_mic_level">마이크 반응</string>
+    <string name="headline_ready">준비됨</string>
+    <string name="headline_connecting">연결 중</string>
+    <string name="headline_on_air">전송 중</string>
+    <string name="headline_muted">음소거</string>
+    <string name="headline_error">오류</string>
+
+    <string name="permission_banner_text">오디오를 전송하려면 마이크 권한이 필요합니다.</string>
+    <string name="permission_grant_button">권한 허용</string>
 
     <string name="section_discovered_macs">연결할 Mac</string>
     <string name="discovery_scanning">같은 Wi-Fi의 Mac 찾는 중…</string>
-    <string name="discovery_empty">Mac에서 DroidMic 앱을 켜 두면 자동으로 나타납니다.</string>
+    <string name="discovery_empty">Mac에서 DroidMic을 열면 자동으로 나타납니다.</string>
     <string name="discovery_refresh">새로고침</string>
-    <string name="mac_selected_badge">✓ 선택됨</string>
 
-    <string name="first_time_tip_title">Mac에서 마이크 설정하기</string>
-    <string name="first_time_tip_text">Mac의 시스템 설정 → 사운드 → 입력에서 BlackHole 2ch를 선택하면 휴대폰을 마이크로 쓸 수 있습니다.</string>
-    <string name="first_time_tip_dismiss">확인</string>
+    <string name="section_manual_connect">IP · 포트 직접 입력</string>
+    <string name="hint_host">Mac IP 주소</string>
+    <string name="hint_port">포트</string>
+    <string name="placeholder_port">50000</string>
 
-    <string name="section_advanced_details">직접 연결 및 상세 정보</string>
-    <string name="hint_host">직접 주소 입력 (예: 192.168.1.42)</string>
-    <string name="hint_port">UDP 포트</string>
-    <string name="placeholder_port">예: 50000</string>
-
-    <string name="action_connect">연결하기</string>
+    <string name="action_start_mic">마이크 시작</string>
     <string name="action_disconnect">연결 해제</string>
     <string name="action_mute">음소거</string>
     <string name="action_unmute">음소거 해제</string>
 
-    <string name="label_packets_sent">전송 패킷</string>
+    <string name="label_packets_sent">패킷</string>
     <string name="label_send_errors">오류</string>
-    <string name="label_level_db">레벨 dB</string>
+    <string name="label_level_db">레벨</string>
     <string name="level_db_silence">-∞ dB</string>
     <string name="level_db_fmt">%1$.1f dB</string>
 
     <string name="notification_channel_name">DroidMic 실시간 마이크</string>
     <string name="notification_channel_desc">Mac과 연결된 동안 실시간 마이크 상태를 표시합니다</string>
-    <string name="notification_title_streaming">DroidMic · 연결됨</string>
+    <string name="notification_title_streaming">DroidMic · 전송 중</string>
     <string name="notification_title_muted">DroidMic · 음소거</string>
     <string name="notification_title_connecting">DroidMic · 연결 중</string>
     <string name="notification_text_target">%1$s에 마이크 소리를 보내는 중</string>
-    <string name="notification_text_muted">마이크 음소거됨 (%1$s 연결 유지 중)</string>
+    <string name="notification_text_muted">마이크 음소거됨 (%1$s)</string>
     <string name="notification_short_live">송신 중</string>
     <string name="notification_short_muted">음소거</string>
     <string name="notification_short_connecting">연결 중</string>
 
     <string name="live_updates_banner_title">실시간 알림 / 나우바</string>
-    <string name="live_updates_banner_text">실시간 알림을 허용하면 잠금 화면 나우바(Now Bar)에 DroidMic이 표시됩니다.</string>
+    <string name="live_updates_banner_text">잠금 화면 나우바에 DroidMic을 표시하려면 허용하세요.</string>
     <string name="live_updates_settings_button">설정 열기</string>
-    <string name="live_updates_dismiss_button">닫기</string>
 
     <string name="language_dialog_title">언어</string>
-    <string name="language_option_system">시스템 기본값</string>
+    <string name="language_badge_system">자동</string>
     <string name="language_option_ko">한국어</string>
     <string name="language_option_en">English</string>
-    <string name="language_badge_system">자동</string>
-    <string name="language_badge_ko">한</string>
-    <string name="language_badge_en">EN</string>
-    <string name="language_switcher_cd">앱 언어 변경</string>
 
     <string name="error_invalid_endpoint">유효한 Mac IP 주소와 포트(1–65535)를 입력하세요.</string>
     <string name="error_mic_permission">연결하기 전에 마이크 권한이 필요합니다.</string>

@@ -227,12 +227,15 @@ final class DroidMicBridge: ObservableObject {
     /// Smoothed meter values for responsive 25 Hz UI animation.
     @Published private(set) var smoothedRms: Float = 0.0
     @Published private(set) var heldPeak: Float = 0.0
+    @Published private(set) var meterPhase: Double = 0.0
+    @Published private(set) var sessionElapsedSeconds: Int = 0
 
     private let engine: RawEngineHandle?
     private let bonjour = BonjourAdvertiser()
     private var pollTimer: Timer?
     private var isPopoverOpen: Bool = false
     private var peakHoldFrames: Int = 0
+    private var connectedSince: Date?
 
     var isRunning: Bool {
         stats.state == .listening || stats.state == .connected
@@ -266,6 +269,22 @@ final class DroidMicBridge: ObservableObject {
     var listeningEndpoint: String {
         guard stats.boundPort > 0 else { return L10n.string("connection.not_listening") }
         return "\(localIPAddress):\(stats.boundPort)"
+    }
+
+    var formattedSessionDuration: String {
+        let mins = sessionElapsedSeconds / 60
+        let secs = sessionElapsedSeconds % 60
+        return String(format: "%02d:%02d", mins, secs)
+    }
+
+    var activeDeviceDisplayName: String {
+        if !stats.activeDevice.isEmpty {
+            return stats.activeDevice
+        }
+        if !selectedDeviceName.isEmpty {
+            return selectedDeviceName
+        }
+        return "BlackHole 2ch"
     }
 
     /// Clean peer identifier for consumer-facing UI (strips ephemeral UDP source port when present).
@@ -379,6 +398,10 @@ final class DroidMicBridge: ObservableObject {
         smoothedRms = 0
         heldPeak = 0
         peakHoldFrames = 0
+        connectedSince = nil
+        if sessionElapsedSeconds != 0 {
+            sessionElapsedSeconds = 0
+        }
         if !isBlackHoleMissing {
             errorState = nil
         }
@@ -542,6 +565,27 @@ final class DroidMicBridge: ObservableObject {
         let snapshot = TelemetrySnapshot(cStats: raw)
         stats = snapshot
         isMuted = snapshot.muted
+
+        if snapshot.state == .connected {
+            let start = connectedSince ?? Date()
+            if connectedSince == nil {
+                connectedSince = start
+            }
+            let elapsed = max(0, Int(Date().timeIntervalSince(start)))
+            if elapsed != sessionElapsedSeconds {
+                sessionElapsedSeconds = elapsed
+            }
+            if isPopoverOpen && !snapshot.muted {
+                meterPhase += 0.04
+            }
+        } else {
+            if connectedSince != nil {
+                connectedSince = nil
+            }
+            if sessionElapsedSeconds != 0 {
+                sessionElapsedSeconds = 0
+            }
+        }
 
         // Smooth RMS & peak-hold for crisp meter rendering
         let targetRms: Float = (snapshot.state == .connected && !snapshot.muted) ? snapshot.rms : 0.0

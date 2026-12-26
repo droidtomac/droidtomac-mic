@@ -16,7 +16,13 @@ object DroidMicStateRepository {
     private val _state = MutableStateFlow(StreamingSnapshot())
     val state: StateFlow<StreamingSnapshot> = _state.asStateFlow()
 
-    fun setConnecting(host: String, port: Int, label: String, muted: Boolean) {
+    fun setConnecting(
+        host: String,
+        port: Int,
+        label: String,
+        muted: Boolean,
+        sessionStartedAtMs: Long = System.currentTimeMillis(),
+    ) {
         _state.value = StreamingSnapshot(
             connectionState = ConnectionState.CONNECTING,
             targetHost = host,
@@ -27,6 +33,7 @@ object DroidMicStateRepository {
             peak = 0f,
             packetsSent = 0L,
             sendErrors = 0L,
+            sessionStartedAtMs = sessionStartedAtMs,
             error = null,
         )
     }
@@ -39,6 +46,11 @@ object DroidMicStateRepository {
                 targetPort = port,
                 targetLabel = label,
                 isMuted = muted,
+                sessionStartedAtMs = if (current.sessionStartedAtMs > 0L) {
+                    current.sessionStartedAtMs
+                } else {
+                    System.currentTimeMillis()
+                },
                 error = null,
             )
         }

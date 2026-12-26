@@ -3,16 +3,16 @@
 "app.name" = "DroidMic";
 
 "status.stopped" = "일시 중지";
-"status.listening" = "연결 대기 중";
-"status.connected" = "연결됨";
+"status.listening" = "대기 중";
+"status.connected" = "전송 중";
 "status.muted" = "음소거";
 "status.error" = "오류";
 "status.blackhole_missing" = "설정 필요";
 
 "status_bar.accessibility_error" = "DroidMic — 오류";
 "status_bar.accessibility_muted" = "DroidMic — 음소거";
-"status_bar.accessibility_connected" = "DroidMic — 연결됨";
-"status_bar.accessibility_listening" = "DroidMic — 연결 대기 중";
+"status_bar.accessibility_connected" = "DroidMic — 전송 중";
+"status_bar.accessibility_listening" = "DroidMic — 대기 중";
 "status_bar.accessibility_stopped" = "DroidMic — 일시 중지";
 "status_bar.tooltip_fmt" = "DroidMic — %@";
 
@@ -20,50 +20,33 @@
 "menu.local_fmt" = "주소: %@";
 "menu.quit_app" = "DroidMic 종료";
 
-"guide.toggle_help" = "시작 가이드 열기/닫기";
-"guide.title" = "3단계 시작 가이드";
-"guide.dismiss" = "닫기";
-"guide.step1" = "휴대폰에서 **DroidMic** 앱을 열고 **연결**을 누르세요";
-"guide.step2" = "아래 **Mac 사운드 설정 열기**를 눌러 **입력**에서 **BlackHole 2ch**를 선택하세요";
-"guide.step3" = "Zoom·받아쓰기·음성 메모 등에서 바로 말씀하세요";
-
 "blackhole.missing.title" = "BlackHole 2ch가 필요합니다";
-"blackhole.missing.description" = "Mac 앱에서 휴대폰을 마이크로 인식하려면 BlackHole 2ch가 필요합니다. DroidMic은 스피커로 소리를 자동 출력하지 않습니다.";
+"blackhole.missing.description" = "휴대폰을 Mac 가상 마이크로 사용하려면 BlackHole 2ch를 설치해 주세요.";
 "blackhole.download" = "BlackHole 다운로드";
 
 "common.copy" = "복사";
 "common.copied" = "복사됨";
 "common.retry" = "다시 시도";
 
-"hero.connected_device_fmt" = "%@ 연결됨";
-"hero.connected_phone" = "휴대폰 연결됨";
-"hero.waiting_subtitle" = "휴대폰에서 연결하면 바로 작동합니다";
-"hero.paused_subtitle" = "일시 중지됨 — 다시 시작을 눌러 연결을 받으세요";
-"hero.muted_subtitle" = "음소거됨 — 소리가 전달되지 않습니다";
-
-"audio.mic_level" = "마이크 음량";
-"audio.level_muted" = "음소거";
-"audio.level_waiting" = "대기 중";
-"audio.level_quiet" = "조용함";
-"audio.level_active" = "입력 중";
 "audio.mute" = "음소거";
 "audio.unmute" = "음소거 해제";
 "audio.volume" = "마이크 볼륨";
 "audio.volume_reset" = "초기화";
 
-"action.open_sound_settings" = "Mac 사운드 설정 열기";
+"action.open_sound_settings" = "사운드 설정";
+"action.details" = "상세";
 "action.start_listening" = "다시 시작";
 "action.stop_listening" = "일시 중지";
 "action.quit" = "종료";
 
-"advanced.title" = "고급 설정 및 상세 정보";
+"receiver.title" = "수신기";
 
-"connection.direct_address" = "직접 주소 입력";
+"connection.direct_address" = "직접 연결 주소";
 "connection.not_listening" = "일시 중지됨";
 "connection.copy_endpoint_help" = "직접 연결용 IP:포트 복사";
 
-"discovery.ready" = "자동 검색 켜짐";
-"discovery.starting" = "자동 검색 준비 중…";
+"discovery.ready" = "Bonjour 준비됨";
+"discovery.starting" = "Bonjour 시작 중…";
 
 "telemetry.packets" = "패킷";
 "telemetry.packets_lost_fmt" = "손실 %llu";
@@ -78,16 +61,13 @@
 "output.refresh_help" = "오디오 출력 장치 새로고침";
 "output.blackhole_not_installed" = "BlackHole 2ch (미설치)";
 "output.virtual_mic_fmt" = "%@ (가상 마이크)";
-"output.non_blackhole_warning_fmt" = "BlackHole이 아닌 출력 장치가 선택되었습니다. 가상 마이크 대신 \"%@\"(으)로 재생되어 스피커 하울링이 발생할 수 있습니다.";
+"output.non_blackhole_warning_fmt" = "\"%@\" 출력이 선택되어 스피커 하울링이 발생할 수 있습니다.";
 "output.switch_to_fmt" = "%@(으)로 전환";
 
 "language.title" = "언어";
 "language.system" = "시스템";
 "language.korean" = "한국어";
 "language.english" = "English";
-"language.short_system" = "시스템";
-"language.short_korean" = "한";
-"language.short_english" = "EN";
 
 "error.null_pointer" = "오디오 수신기가 초기화되지 않았습니다.";
 "error.invalid_argument" = "잘못된 설정 값입니다.";

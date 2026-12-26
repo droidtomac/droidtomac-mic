@@ -1,14 +1,19 @@
 package com.droidmic.android.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -22,6 +27,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.droidmic.android.R
 import com.droidmic.android.databinding.ActivityMainBinding
+import com.droidmic.android.databinding.SheetMacSettingsBinding
 import com.droidmic.android.discovery.MdnsMacDiscovery
 import com.droidmic.android.model.ConnectionState
 import com.droidmic.android.model.DiscoveredMac
@@ -34,7 +40,11 @@ import com.droidmic.android.prefs.AppLanguageManager
 import com.droidmic.android.prefs.EndpointPreferences
 import com.droidmic.android.service.DroidMicService
 import com.droidmic.android.service.DroidMicStateRepository
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -44,16 +54,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var macDiscovery: MdnsMacDiscovery
     private lateinit var macAdapter: DiscoveredMacAdapter
 
+    private var currentHost: String = ""
+    private var currentPort: String = ""
     private var selectedMacLabel: String = ""
     private var suppressEndpointEditCallback = false
     private var pendingConnectAfterPermission = false
-    private var liveUpdatesBannerDismissed = false
-    private var isAdvancedExpanded = false
+    private var isManualExpanded = false
+
+    private var activeSheetDialog: BottomSheetDialog? = null
+    private var activeSheetBinding: SheetMacSettingsBinding? = null
+
+    private val statusDotDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val statusGlowDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { _ ->
-        updatePermissionBanner()
+        updatePermissionPrompt()
         if (pendingConnectAfterPermission && hasMicPermission()) {
             pendingConnectAfterPermission = false
             connectFromInputs()
@@ -63,45 +80,56 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
+        window.decorView.setBackgroundColor(ContextCompat.getColor(this, R.color.canvas_obsidian))
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        isAdvancedExpanded = savedInstanceState?.getBoolean(STATE_ADVANCED_EXPANDED, false) ?: false
+        isManualExpanded = savedInstanceState?.getBoolean(STATE_MANUAL_EXPANDED, false) ?: false
 
         applySystemBarInsets()
 
         endpointPreferences = EndpointPreferences(this)
         macDiscovery = MdnsMacDiscovery(this)
 
-        setupDiscoveredList()
-        setupManualInputs()
+        val saved = endpointPreferences.load()
+        currentHost = saved.host
+        currentPort = saved.port
+
+        macAdapter = DiscoveredMacAdapter { mac ->
+            onMacSelected(mac)
+        }
+        macAdapter.setSelectedEndpoint(currentHost, currentPort)
+
+        binding.statusDot.background = statusDotDrawable
+        statusGlowDrawable.setColor(ContextCompat.getColor(this, R.color.status_live_glow))
+        binding.statusDotGlow.background = statusGlowDrawable
+
         setupButtons()
-        setAdvancedExpanded(isAdvancedExpanded)
-        updateFirstTimeTipBanner()
-        updateLanguageButtonLabel()
-        updatePermissionBanner()
-        updateLiveUpdatesBanner()
+        updatePermissionPrompt()
         observeFlows()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_ADVANCED_EXPANDED, isAdvancedExpanded)
+        outState.putBoolean(STATE_MANUAL_EXPANDED, isManualExpanded)
     }
 
     override fun onStart() {
         super.onStart()
         macDiscovery.start()
-        updateLanguageButtonLabel()
-        updatePermissionBanner()
-        updateLiveUpdatesBanner()
+        updatePermissionPrompt()
+        updateSheetLiveUpdatesRow()
     }
 
     override fun onResume() {
         super.onResume()
-        updateLiveUpdatesBanner()
+        updateSheetLiveUpdatesRow()
     }
 
     override fun onStop() {
@@ -109,14 +137,21 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        activeSheetDialog?.dismiss()
+        activeSheetDialog = null
+        activeSheetBinding = null
+        super.onDestroy()
+    }
+
     private fun applySystemBarInsets() {
-        val baseLeft = binding.mainContainer.paddingLeft
-        val baseTop = binding.mainContainer.paddingTop
-        val baseRight = binding.mainContainer.paddingRight
-        val baseBottom = binding.mainContainer.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.rootScroll) { _, insets ->
+        val baseLeft = binding.rootContainer.paddingLeft
+        val baseTop = binding.rootContainer.paddingTop
+        val baseRight = binding.rootContainer.paddingRight
+        val baseBottom = binding.rootContainer.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            binding.mainContainer.setPadding(
+            binding.rootContainer.setPadding(
                 baseLeft + bars.left,
                 baseTop + bars.top,
                 baseRight + bars.right,
@@ -126,65 +161,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupDiscoveredList() {
-        macAdapter = DiscoveredMacAdapter { mac ->
-            onMacSelected(mac)
-        }
-        binding.recyclerDiscoveredMacs.apply {
-            layoutManager = LinearLayoutManager(this@MainActivity)
-            adapter = macAdapter
-            itemAnimator = null
-        }
-    }
-
-    private fun setupManualInputs() {
-        val saved = endpointPreferences.load()
-        suppressEndpointEditCallback = true
-        binding.editHost.setText(saved.host)
-        binding.editPort.setText(saved.port)
-        suppressEndpointEditCallback = false
-        macAdapter.setSelectedEndpoint(saved.host, saved.port)
-
-        binding.editHost.doAfterTextChanged {
-            if (!suppressEndpointEditCallback) {
-                selectedMacLabel = ""
-                persistManualInputs()
-                renderStreamingState(DroidMicStateRepository.state.value)
-            }
-        }
-        binding.editPort.doAfterTextChanged {
-            if (!suppressEndpointEditCallback) {
-                selectedMacLabel = ""
-                persistManualInputs()
-                renderStreamingState(DroidMicStateRepository.state.value)
-            }
-        }
-    }
-
     private fun setupButtons() {
-        binding.buttonLanguage.setOnClickListener {
-            showLanguagePickerDialog()
+        binding.buttonMacSelector.setOnClickListener {
+            showMacSettingsSheet(expandManual = false)
         }
         binding.buttonGrantPermission.setOnClickListener {
             requestRequiredPermissions(connectAfterGrant = false)
         }
-        binding.buttonOpenLiveUpdateSettings.setOnClickListener {
-            openLiveUpdateSettings()
-        }
-        binding.buttonDismissLiveUpdateBanner.setOnClickListener {
-            liveUpdatesBannerDismissed = true
-            updateLiveUpdatesBanner()
-        }
-        binding.buttonDismissTip.setOnClickListener {
-            endpointPreferences.setFirstTimeTipDismissed(true)
-            updateFirstTimeTipBanner()
-        }
-        binding.layoutAdvancedHeader.setOnClickListener {
-            setAdvancedExpanded(!isAdvancedExpanded)
-        }
-        binding.buttonRefreshDiscovery.setOnClickListener {
-            macDiscovery.restart()
-        }
+        attachPressScale(binding.buttonConnectToggle)
+        attachPressScale(binding.buttonMuteToggle)
+
         binding.buttonConnectToggle.setOnClickListener {
             val current = DroidMicStateRepository.state.value
             if (current.isStreamingOrConnecting) {
@@ -193,7 +179,6 @@ class MainActivity : AppCompatActivity() {
                 if (!hasMicPermission()) {
                     requestRequiredPermissions(connectAfterGrant = true)
                 } else {
-                    // Request POST_NOTIFICATIONS opportunistically on Android 13+ without blocking connect
                     if (!hasNotificationPermission()) {
                         requestNotificationPermissionOnly()
                     }
@@ -201,6 +186,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
         binding.buttonMuteToggle.setOnClickListener {
             if (DroidMicStateRepository.state.value.isStreamingOrConnecting) {
                 DroidMicService.toggleMute(this)
@@ -208,15 +194,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setAdvancedExpanded(expanded: Boolean) {
-        isAdvancedExpanded = expanded
-        binding.layoutAdvancedContent.visibility = if (expanded) View.VISIBLE else View.GONE
-        binding.textAdvancedChevron.text = if (expanded) "▾" else "▸"
-    }
-
-    private fun updateFirstTimeTipBanner() {
-        binding.cardFirstTimeTip.visibility =
-            if (endpointPreferences.isFirstTimeTipDismissed()) View.GONE else View.VISIBLE
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachPressScale(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                }
+            }
+            false
+        }
     }
 
     private fun observeFlows() {
@@ -225,38 +215,197 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     DroidMicStateRepository.state.collect { snapshot ->
                         renderStreamingState(snapshot)
+                        updateSheetTelemetryAndInputLock(snapshot)
                     }
                 }
                 launch {
                     macDiscovery.discoveredMacs.collect { macs ->
                         macAdapter.submitList(macs)
-                        binding.textDiscoveryEmpty.visibility =
-                            if (macs.isEmpty()) View.VISIBLE else View.GONE
-                        binding.recyclerDiscoveredMacs.visibility =
-                            if (macs.isEmpty()) View.GONE else View.VISIBLE
-                        updateDiscoveryStatusVisibility(
-                            scanning = macDiscovery.isDiscovering.value,
-                            hasMacs = macs.isNotEmpty(),
-                        )
                         maybeAutoSelectDiscoveredMac(macs)
                         renderStreamingState(DroidMicStateRepository.state.value)
+                        updateSheetDiscoveryViews(
+                            macs = macs,
+                            scanning = macDiscovery.isDiscovering.value,
+                        )
                     }
                 }
                 launch {
                     macDiscovery.isDiscovering.collect { scanning ->
-                        updateDiscoveryStatusVisibility(
+                        updateSheetDiscoveryViews(
+                            macs = macDiscovery.discoveredMacs.value,
                             scanning = scanning,
-                            hasMacs = macDiscovery.discoveredMacs.value.isNotEmpty(),
                         )
+                    }
+                }
+                launch {
+                    while (isActive) {
+                        val snapshot = DroidMicStateRepository.state.value
+                        if (snapshot.connectionState == ConnectionState.CONNECTED) {
+                            renderKicker(snapshot)
+                        }
+                        delay(500L)
                     }
                 }
             }
         }
     }
 
-    private fun updateDiscoveryStatusVisibility(scanning: Boolean, hasMacs: Boolean) {
-        binding.textDiscoveryStatus.visibility =
-            if (scanning && !hasMacs) View.VISIBLE else View.GONE
+    private fun showMacSettingsSheet(expandManual: Boolean) {
+        if (expandManual) {
+            isManualExpanded = true
+        }
+        activeSheetDialog?.let { existing ->
+            if (existing.isShowing) {
+                if (expandManual) {
+                    applySheetManualExpanded(true)
+                }
+                return
+            }
+        }
+
+        val dialog = BottomSheetDialog(this, R.style.ThemeOverlay_DroidMic_BottomSheet)
+        val sheetBinding = SheetMacSettingsBinding.inflate(layoutInflater)
+        dialog.setContentView(sheetBinding.root)
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
+
+        sheetBinding.recyclerDiscoveredMacs.apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            adapter = macAdapter
+            itemAnimator = null
+        }
+
+        sheetBinding.buttonRefreshDiscovery.setOnClickListener {
+            macDiscovery.restart()
+        }
+
+        sheetBinding.layoutManualHeader.setOnClickListener {
+            isManualExpanded = !isManualExpanded
+            applySheetManualExpanded(isManualExpanded)
+        }
+
+        suppressEndpointEditCallback = true
+        sheetBinding.editHost.setText(currentHost)
+        sheetBinding.editPort.setText(currentPort)
+        suppressEndpointEditCallback = false
+
+        sheetBinding.editHost.doAfterTextChanged { editable ->
+            if (!suppressEndpointEditCallback) {
+                currentHost = editable?.toString().orEmpty()
+                selectedMacLabel = ""
+                persistManualInputs()
+                renderStreamingState(DroidMicStateRepository.state.value)
+            }
+        }
+        sheetBinding.editPort.doAfterTextChanged { editable ->
+            if (!suppressEndpointEditCallback) {
+                currentPort = editable?.toString().orEmpty()
+                selectedMacLabel = ""
+                persistManualInputs()
+                renderStreamingState(DroidMicStateRepository.state.value)
+            }
+        }
+
+        sheetBinding.buttonLangSystem.setOnClickListener { applyLanguageFromSheet(AppLanguage.SYSTEM) }
+        sheetBinding.buttonLangKo.setOnClickListener { applyLanguageFromSheet(AppLanguage.KOREAN) }
+        sheetBinding.buttonLangEn.setOnClickListener { applyLanguageFromSheet(AppLanguage.ENGLISH) }
+
+        sheetBinding.buttonOpenLiveUpdateSettings.setOnClickListener {
+            openLiveUpdateSettings()
+        }
+
+        dialog.setOnDismissListener {
+            activeSheetDialog = null
+            activeSheetBinding = null
+        }
+
+        activeSheetDialog = dialog
+        activeSheetBinding = sheetBinding
+
+        applySheetManualExpanded(isManualExpanded)
+        updateSheetLanguagePills()
+        updateSheetDiscoveryViews(
+            macs = macDiscovery.discoveredMacs.value,
+            scanning = macDiscovery.isDiscovering.value,
+        )
+        updateSheetTelemetryAndInputLock(DroidMicStateRepository.state.value)
+        updateSheetLiveUpdatesRow()
+
+        dialog.show()
+    }
+
+    private fun applySheetManualExpanded(expanded: Boolean) {
+        val sheet = activeSheetBinding ?: return
+        sheet.layoutManualContent.visibility = if (expanded) View.VISIBLE else View.GONE
+        sheet.iconManualChevron.rotation = if (expanded) 180f else 0f
+    }
+
+    private fun updateSheetDiscoveryViews(macs: List<DiscoveredMac>, scanning: Boolean) {
+        val sheet = activeSheetBinding ?: return
+        sheet.textDiscoveryEmpty.visibility = if (macs.isEmpty()) View.VISIBLE else View.GONE
+        sheet.recyclerDiscoveredMacs.visibility = if (macs.isEmpty()) View.GONE else View.VISIBLE
+        sheet.textDiscoveryStatus.visibility = if (scanning && macs.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun updateSheetTelemetryAndInputLock(snapshot: StreamingSnapshot) {
+        val sheet = activeSheetBinding ?: return
+        val active = snapshot.isStreamingOrConnecting
+        sheet.editHost.isEnabled = !active
+        sheet.editPort.isEnabled = !active
+
+        val dbfs = if (active && !snapshot.isMuted) {
+            EndpointValidator.linearToDbfs(snapshot.rms)
+        } else {
+            null
+        }
+        sheet.textLevelDb.text = if (dbfs != null) {
+            getString(R.string.level_db_fmt, dbfs)
+        } else {
+            getString(R.string.level_db_silence)
+        }
+        sheet.textPacketsSent.text = snapshot.packetsSent.toString()
+        sheet.textSendErrors.text = snapshot.sendErrors.toString()
+    }
+
+    private fun updateSheetLanguagePills() {
+        val sheet = activeSheetBinding ?: return
+        val current = AppLanguageManager.currentLanguage(this)
+        styleLanguagePill(sheet.buttonLangSystem, current == AppLanguage.SYSTEM)
+        styleLanguagePill(sheet.buttonLangKo, current == AppLanguage.KOREAN)
+        styleLanguagePill(sheet.buttonLangEn, current == AppLanguage.ENGLISH)
+    }
+
+    private fun styleLanguagePill(view: android.widget.TextView, selected: Boolean) {
+        view.setBackgroundResource(
+            if (selected) R.drawable.bg_language_pill_selected else R.drawable.bg_language_pill_unselected,
+        )
+        view.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (selected) R.color.ink_on_light else R.color.ink_secondary,
+            ),
+        )
+    }
+
+    private fun applyLanguageFromSheet(selected: AppLanguage) {
+        val current = AppLanguageManager.currentLanguage(this)
+        if (selected == current) return
+        activeSheetDialog?.dismiss()
+        AppLanguageManager.applyLanguage(this, selected)
+        if (DroidMicStateRepository.state.value.isStreamingOrConnecting) {
+            DroidMicService.refreshNotificationLocale(this)
+        }
+    }
+
+    private fun updateSheetLiveUpdatesRow() {
+        val sheet = activeSheetBinding ?: return
+        val shouldShow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm != null && !nm.canPostPromotedNotifications()
+        } else {
+            false
+        }
+        sheet.layoutLiveUpdatesSection.visibility = if (shouldShow) View.VISIBLE else View.GONE
     }
 
     private fun onMacSelected(mac: DiscoveredMac) {
@@ -268,6 +417,7 @@ class MainActivity : AppCompatActivity() {
             DroidMicStateRepository.setDisconnected(error = null)
         }
         renderStreamingState(DroidMicStateRepository.state.value)
+        activeSheetDialog?.dismiss()
     }
 
     private fun maybeAutoSelectDiscoveredMac(macs: List<DiscoveredMac>) {
@@ -275,8 +425,8 @@ class MainActivity : AppCompatActivity() {
         if (currentSnapshot.isStreamingOrConnecting) return
 
         val candidate = MacEndpointResolver.resolveAutoSelection(
-            currentHost = binding.editHost.text?.toString().orEmpty(),
-            currentPort = binding.editPort.text?.toString().orEmpty(),
+            currentHost = currentHost,
+            currentPort = currentPort,
             discoveredMacs = macs,
         ) ?: return
 
@@ -293,46 +443,47 @@ class MainActivity : AppCompatActivity() {
         selectedMacLabel = mac.displayName
         val targetHost = mac.host
         val targetPort = mac.port.toString()
-        val currentHost = binding.editHost.text?.toString().orEmpty()
-        val currentPort = binding.editPort.text?.toString().orEmpty()
         if (currentHost != targetHost || currentPort != targetPort) {
-            suppressEndpointEditCallback = true
-            if (currentHost != targetHost) {
-                binding.editHost.setText(targetHost)
+            currentHost = targetHost
+            currentPort = targetPort
+            activeSheetBinding?.let { sheet ->
+                suppressEndpointEditCallback = true
+                if (sheet.editHost.text?.toString().orEmpty() != targetHost) {
+                    sheet.editHost.setText(targetHost)
+                }
+                if (sheet.editPort.text?.toString().orEmpty() != targetPort) {
+                    sheet.editPort.setText(targetPort)
+                }
+                suppressEndpointEditCallback = false
             }
-            if (currentPort != targetPort) {
-                binding.editPort.setText(targetPort)
-            }
-            suppressEndpointEditCallback = false
         }
         persistManualInputs()
     }
 
     private fun persistManualInputs() {
-        val host = binding.editHost.text?.toString().orEmpty()
-        val port = binding.editPort.text?.toString().orEmpty()
-        endpointPreferences.save(host, port)
-        macAdapter.setSelectedEndpoint(host, port)
+        endpointPreferences.save(currentHost, currentPort)
+        macAdapter.setSelectedEndpoint(currentHost, currentPort)
     }
 
     private fun connectFromInputs() {
         val resolved = MacEndpointResolver.resolveConnectTarget(
-            rawHost = binding.editHost.text?.toString().orEmpty(),
-            rawPort = binding.editPort.text?.toString().orEmpty(),
+            rawHost = currentHost,
+            rawPort = currentPort,
             currentLabel = selectedMacLabel,
             discoveredMacs = macDiscovery.discoveredMacs.value,
         )
         if (resolved == null) {
-            setAdvancedExpanded(true)
             DroidMicStateRepository.setError(StreamingError.InvalidEndpoint)
+            showMacSettingsSheet(expandManual = true)
             return
         }
         if (resolved.autoSelectedMac != null) {
             applySelectedMac(resolved.autoSelectedMac)
         } else {
             selectedMacLabel = resolved.label
-            endpointPreferences.save(resolved.host, resolved.port.toString())
-            macAdapter.setSelectedEndpoint(resolved.host, resolved.port.toString())
+            currentHost = resolved.host
+            currentPort = resolved.port.toString()
+            persistManualInputs()
         }
         DroidMicService.startStreaming(
             context = this,
@@ -342,108 +493,151 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun resolveIdleReadyTargetName(): String? {
+    private fun resolveTargetName(snapshot: StreamingSnapshot): String? {
+        if (snapshot.isStreamingOrConnecting) {
+            return snapshot.targetLabel.ifBlank {
+                snapshot.targetHost.ifBlank { null }
+            }
+        }
         if (selectedMacLabel.isNotBlank()) return selectedMacLabel
-        val currentHost = binding.editHost.text?.toString()?.trim().orEmpty()
-        val currentPort = binding.editPort.text?.toString()?.trim().orEmpty()
+        val trimmedHost = currentHost.trim()
+        val trimmedPort = currentPort.trim()
         val discovered = macDiscovery.discoveredMacs.value
         val matched = discovered.firstOrNull {
-            it.host.equals(currentHost, ignoreCase = true) &&
-                (currentPort.isEmpty() || it.port.toString() == currentPort)
+            it.host.equals(trimmedHost, ignoreCase = true) &&
+                (trimmedPort.isEmpty() || it.port.toString() == trimmedPort)
         }
         if (matched != null) return matched.displayName
-        if (currentHost.isNotEmpty() && EndpointValidator.isValid(currentHost, EndpointValidator.parsePort(currentPort))) {
-            return currentHost
+        if (trimmedHost.isNotEmpty() && EndpointValidator.isValid(trimmedHost, EndpointValidator.parsePort(trimmedPort))) {
+            return trimmedHost
         }
         return discovered.firstOrNull()?.displayName
     }
 
-    private fun renderStreamingState(snapshot: StreamingSnapshot) {
-        val readyTarget = if (snapshot.connectionState == ConnectionState.DISCONNECTED) {
-            resolveIdleReadyTargetName()
+    private fun formatElapsed(startedAtMs: Long): String {
+        val elapsedSec = if (startedAtMs > 0L) {
+            ((System.currentTimeMillis() - startedAtMs) / 1000L).coerceAtLeast(0L)
         } else {
-            null
+            0L
+        }
+        val mins = elapsedSec / 60L
+        val secs = elapsedSec % 60L
+        return String.format(Locale.US, "%02d:%02d", mins, secs)
+    }
+
+    private fun renderKicker(snapshot: StreamingSnapshot) {
+        val isLive = snapshot.connectionState == ConnectionState.CONNECTED && !snapshot.isMuted
+        val isMutedLive = snapshot.connectionState == ConnectionState.CONNECTED && snapshot.isMuted
+
+        val dotColorRes = when {
+            isLive -> R.color.status_live
+            isMutedLive -> R.color.status_muted
+            snapshot.connectionState == ConnectionState.CONNECTING -> R.color.status_connecting
+            snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
+            else -> R.color.status_idle
+        }
+        statusDotDrawable.setColor(ContextCompat.getColor(this, dotColorRes))
+        binding.statusDotGlow.visibility = if (isLive) View.VISIBLE else View.INVISIBLE
+
+        val kickerText = when {
+            isLive -> getString(R.string.kicker_live_fmt, formatElapsed(snapshot.sessionStartedAtMs))
+            isMutedLive -> getString(R.string.kicker_muted_fmt, formatElapsed(snapshot.sessionStartedAtMs))
+            snapshot.connectionState == ConnectionState.CONNECTING -> getString(R.string.kicker_connecting)
+            snapshot.connectionState == ConnectionState.ERROR -> getString(R.string.kicker_error)
+            else -> getString(R.string.kicker_standby)
+        }
+        val kickerColorRes = when {
+            isLive -> R.color.ink_primary
+            isMutedLive -> R.color.ink_secondary
+            snapshot.connectionState == ConnectionState.CONNECTING -> R.color.status_connecting
+            snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
+            else -> R.color.ink_tertiary
+        }
+        binding.textKicker.text = kickerText
+        binding.textKicker.setTextColor(ContextCompat.getColor(this, kickerColorRes))
+    }
+
+    private fun renderStreamingState(snapshot: StreamingSnapshot) {
+        // 1. Top-right Mac Selector
+        val targetName = resolveTargetName(snapshot)
+        if (targetName != null) {
+            binding.textMacSelector.text = targetName
+            binding.textMacSelector.setTextColor(ContextCompat.getColor(this, R.color.ink_primary))
+            binding.iconMacChevron.imageTintList =
+                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ink_secondary))
+        } else {
+            binding.textMacSelector.setText(R.string.mac_selector_searching)
+            binding.textMacSelector.setTextColor(ContextCompat.getColor(this, R.color.ink_secondary))
+            binding.iconMacChevron.imageTintList =
+                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ink_tertiary))
         }
 
-        val dotColor = when (snapshot.connectionState) {
+        // 2. Hero Kicker + Giant Bold Headline
+        renderKicker(snapshot)
+
+        val headlineRes = when (snapshot.connectionState) {
+            ConnectionState.DISCONNECTED -> R.string.headline_ready
+            ConnectionState.CONNECTING -> R.string.headline_connecting
             ConnectionState.CONNECTED ->
-                if (snapshot.isMuted) R.color.status_muted else R.color.status_connected
-            ConnectionState.CONNECTING -> R.color.status_connecting
-            ConnectionState.DISCONNECTED ->
-                if (readyTarget != null) R.color.brand_primary else R.color.status_disconnected
-            ConnectionState.ERROR -> R.color.status_error
+                if (snapshot.isMuted) R.string.headline_muted else R.string.headline_on_air
+            ConnectionState.ERROR -> R.string.headline_error
         }
-        binding.statusDot.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(ContextCompat.getColor(this@MainActivity, dotColor))
-        }
+        binding.textHeadline.setText(headlineRes)
 
-        val statusText = when (snapshot.connectionState) {
-            ConnectionState.DISCONNECTED -> if (readyTarget != null) {
-                getString(R.string.status_ready_fmt, readyTarget)
-            } else {
-                getString(R.string.status_searching_mac)
-            }
-            ConnectionState.CONNECTING -> getString(R.string.status_connecting)
-            ConnectionState.CONNECTED -> {
-                val targetName = snapshot.targetLabel.ifBlank { snapshot.displayTarget }
-                val base = getString(R.string.status_connected_fmt, targetName)
-                if (snapshot.isMuted) base + getString(R.string.status_muted_suffix) else base
-            }
-            ConnectionState.ERROR -> getString(R.string.status_error_prefix)
-        }
-        binding.textStatus.text = statusText
-
+        // 3. Error Line ONLY when error occurs (zero filler subtitle otherwise)
         val error = snapshot.error
         if (error != null) {
             binding.textErrorBanner.visibility = View.VISIBLE
             binding.textErrorBanner.text = StreamingErrorFormatter.format(this, error)
-            if (error == StreamingError.InvalidEndpoint && !isAdvancedExpanded) {
-                setAdvancedExpanded(true)
-            }
         } else {
             binding.textErrorBanner.visibility = View.GONE
         }
 
-        val active = snapshot.isStreamingOrConnecting
-        binding.layoutHeroLevelMeter.visibility = if (active) View.VISIBLE else View.GONE
-
-        binding.buttonConnectToggle.text =
-            getString(if (active) R.string.action_disconnect else R.string.action_connect)
-        binding.buttonConnectToggle.setIconResource(
-            if (active) R.drawable.ic_stop else R.drawable.ic_mic,
+        // 4. Centerpiece Colored Vertical Equalizer
+        binding.levelMeterView.updateState(
+            rmsLinear = snapshot.rms,
+            peakLinear = snapshot.peak,
+            isLive = snapshot.connectionState == ConnectionState.CONNECTED,
+            isMuted = snapshot.isMuted,
         )
+
+        // 5. Bottom Tactile Action Bar
+        val active = snapshot.isStreamingOrConnecting
+        if (active) {
+            val darkSurface = ContextCompat.getColor(this, R.color.surface_elevated)
+            val whiteInk = ContextCompat.getColor(this, R.color.ink_primary)
+            binding.buttonConnectToggle.text = getString(R.string.action_disconnect)
+            binding.buttonConnectToggle.backgroundTintList = ColorStateList.valueOf(darkSurface)
+            binding.buttonConnectToggle.setTextColor(whiteInk)
+            binding.buttonConnectToggle.setIconResource(R.drawable.ic_stop)
+            binding.buttonConnectToggle.iconTint = ColorStateList.valueOf(whiteInk)
+        } else {
+            val whiteFill = ContextCompat.getColor(this, R.color.ink_primary)
+            val obsidianInk = ContextCompat.getColor(this, R.color.ink_on_light)
+            binding.buttonConnectToggle.text = getString(R.string.action_start_mic)
+            binding.buttonConnectToggle.backgroundTintList = ColorStateList.valueOf(whiteFill)
+            binding.buttonConnectToggle.setTextColor(obsidianInk)
+            binding.buttonConnectToggle.setIconResource(R.drawable.ic_mic)
+            binding.buttonConnectToggle.iconTint = ColorStateList.valueOf(obsidianInk)
+        }
 
         binding.buttonMuteToggle.visibility = if (active) View.VISIBLE else View.GONE
         binding.buttonMuteToggle.isEnabled = active
-        binding.buttonMuteToggle.text =
-            getString(if (snapshot.isMuted) R.string.action_unmute else R.string.action_mute)
-        binding.buttonMuteToggle.setIconResource(
-            if (snapshot.isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off,
-        )
-
-        binding.editHost.isEnabled = !active
-        binding.editPort.isEnabled = !active
-
-        binding.levelMeterView.updateLevels(
-            rmsLinear = snapshot.rms,
-            peakLinear = snapshot.peak,
-            isMuted = snapshot.isMuted || !active,
-        )
-
-        val dbfs = if (active && !snapshot.isMuted) {
-            EndpointValidator.linearToDbfs(snapshot.rms)
+        if (snapshot.isMuted) {
+            val whiteFill = ContextCompat.getColor(this, R.color.ink_primary)
+            val obsidianInk = ContextCompat.getColor(this, R.color.ink_on_light)
+            binding.buttonMuteToggle.backgroundTintList = ColorStateList.valueOf(whiteFill)
+            binding.buttonMuteToggle.setIconResource(R.drawable.ic_mic_off)
+            binding.buttonMuteToggle.iconTint = ColorStateList.valueOf(obsidianInk)
+            binding.buttonMuteToggle.contentDescription = getString(R.string.action_unmute)
         } else {
-            null
+            val darkCircle = ContextCompat.getColor(this, R.color.surface_circle)
+            val whiteInk = ContextCompat.getColor(this, R.color.ink_primary)
+            binding.buttonMuteToggle.backgroundTintList = ColorStateList.valueOf(darkCircle)
+            binding.buttonMuteToggle.setIconResource(R.drawable.ic_mic)
+            binding.buttonMuteToggle.iconTint = ColorStateList.valueOf(whiteInk)
+            binding.buttonMuteToggle.contentDescription = getString(R.string.action_mute)
         }
-        binding.textLevelDb.text = if (dbfs != null) {
-            getString(R.string.level_db_fmt, dbfs)
-        } else {
-            getString(R.string.level_db_silence)
-        }
-        binding.textPacketsSent.text = snapshot.packetsSent.toString()
-        binding.textSendErrors.text = snapshot.sendErrors.toString()
-        updateLiveUpdatesBanner()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -462,21 +656,9 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-    private fun updatePermissionBanner() {
-        binding.cardPermissionBanner.visibility =
+    private fun updatePermissionPrompt() {
+        binding.layoutPermissionPrompt.visibility =
             if (hasMicPermission()) View.GONE else View.VISIBLE
-    }
-
-    private fun updateLiveUpdatesBanner() {
-        val shouldShow = if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && !liveUpdatesBannerDismissed
-        ) {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm != null && !nm.canPostPromotedNotifications()
-        } else {
-            false
-        }
-        binding.cardLiveUpdatesBanner.visibility = if (shouldShow) View.VISIBLE else View.GONE
     }
 
     private fun openLiveUpdateSettings() {
@@ -507,43 +689,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateLanguageButtonLabel() {
-        val current = AppLanguageManager.currentLanguage(this)
-        val badgeRes = when (current) {
-            AppLanguage.SYSTEM -> R.string.language_badge_system
-            AppLanguage.KOREAN -> R.string.language_badge_ko
-            AppLanguage.ENGLISH -> R.string.language_badge_en
-        }
-        binding.buttonLanguage.setText(badgeRes)
-    }
-
-    private fun showLanguagePickerDialog() {
-        val options = arrayOf(AppLanguage.SYSTEM, AppLanguage.KOREAN, AppLanguage.ENGLISH)
-        val labels = arrayOf(
-            getString(R.string.language_option_system),
-            getString(R.string.language_option_ko),
-            getString(R.string.language_option_en),
-        )
-        val current = AppLanguageManager.currentLanguage(this)
-        val checkedIndex = options.indexOf(current).coerceAtLeast(0)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.language_dialog_title)
-            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
-                val selected = options[which]
-                dialog.dismiss()
-                if (selected != current) {
-                    AppLanguageManager.applyLanguage(this, selected)
-                    updateLanguageButtonLabel()
-                    if (DroidMicStateRepository.state.value.isStreamingOrConnecting) {
-                        DroidMicService.refreshNotificationLocale(this)
-                    }
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
     private fun requestNotificationPermissionOnly() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
@@ -551,6 +696,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val STATE_ADVANCED_EXPANDED = "advanced_expanded"
+        private const val STATE_MANUAL_EXPANDED = "manual_expanded"
     }
 }

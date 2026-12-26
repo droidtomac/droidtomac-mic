@@ -98,6 +98,7 @@ data class StreamingSnapshot(
     val peak: Float = 0f,
     val packetsSent: Long = 0L,
     val sendErrors: Long = 0L,
+    val sessionStartedAtMs: Long = 0L,
     val error: StreamingError? = null,
 ) {
     val isStreamingOrConnecting: Boolean

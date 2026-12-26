@@ -1,70 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DroidMic</string>
-    <string name="subtitle">Wireless Mac Microphone</string>
 
-    <string name="status_searching_mac">Looking for your Mac on Wi-Fi…</string>
-    <string name="status_ready_fmt">Ready to connect to %1$s</string>
-    <string name="status_connecting">Connecting…</string>
-    <string name="status_connected_fmt">Connected to %1$s</string>
-    <string name="status_muted_suffix"> · Muted</string>
-    <string name="status_error_prefix">Unable to connect</string>
+    <string name="mac_selector_searching">Finding Mac…</string>
+    <string name="mac_selector_cd">Select Mac or open settings</string>
+    <string name="mac_selected_cd">Selected</string>
+    <string name="equalizer_cd">Live microphone audio level</string>
 
-    <string name="permission_banner_text">Microphone access is needed to send your voice to your Mac.</string>
-    <string name="permission_grant_button">Allow Microphone</string>
+    <string name="kicker_standby">STANDBY</string>
+    <string name="kicker_connecting">CONNECTING</string>
+    <string name="kicker_live_fmt">LIVE · %1$s</string>
+    <string name="kicker_muted_fmt">MUTED · %1$s</string>
+    <string name="kicker_error">ERROR</string>
 
-    <string name="section_mic_level">Mic Level</string>
+    <string name="headline_ready">Ready</string>
+    <string name="headline_connecting">Connecting</string>
+    <string name="headline_on_air">On Air</string>
+    <string name="headline_muted">Muted</string>
+    <string name="headline_error">Error</string>
+
+    <string name="permission_banner_text">Microphone access is required to stream audio.</string>
+    <string name="permission_grant_button">Allow</string>
 
     <string name="section_discovered_macs">Your Mac</string>
-    <string name="discovery_scanning">Looking for Macs on the same Wi-Fi…</string>
-    <string name="discovery_empty">Open DroidMic on your Mac and it will appear here automatically.</string>
+    <string name="discovery_scanning">Looking for Macs on Wi-Fi…</string>
+    <string name="discovery_empty">Open DroidMic on your Mac to connect automatically.</string>
     <string name="discovery_refresh">Refresh</string>
-    <string name="mac_selected_badge">✓ Selected</string>
 
-    <string name="first_time_tip_title">Mac Setup Tip</string>
-    <string name="first_time_tip_text">On your Mac, open System Settings → Sound → Input and select BlackHole 2ch to use your phone as a microphone.</string>
-    <string name="first_time_tip_dismiss">Got it</string>
+    <string name="section_manual_connect">Manual IP &amp; Port</string>
+    <string name="hint_host">Mac IP Address</string>
+    <string name="hint_port">Port</string>
+    <string name="placeholder_port">50000</string>
 
-    <string name="section_advanced_details">Manual Connect &amp; Details</string>
-    <string name="hint_host">Mac IP Address (e.g. 192.168.1.42)</string>
-    <string name="hint_port">UDP Port</string>
-    <string name="placeholder_port">e.g. 50000</string>
-
-    <string name="action_connect">Connect</string>
+    <string name="action_start_mic">Start Mic</string>
     <string name="action_disconnect">Disconnect</string>
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>
 
-    <string name="label_packets_sent">Packets Sent</string>
+    <string name="label_packets_sent">Packets</string>
     <string name="label_send_errors">Errors</string>
-    <string name="label_level_db">Level (dB)</string>
+    <string name="label_level_db">Level</string>
     <string name="level_db_silence">-∞ dB</string>
     <string name="level_db_fmt">%1$.1f dB</string>
 
     <string name="notification_channel_name">DroidMic Live Microphone</string>
     <string name="notification_channel_desc">Shows live microphone status while connected to your Mac</string>
-    <string name="notification_title_streaming">DroidMic · Connected</string>
+    <string name="notification_title_streaming">DroidMic · On Air</string>
     <string name="notification_title_muted">DroidMic · Muted</string>
     <string name="notification_title_connecting">DroidMic · Connecting</string>
     <string name="notification_text_target">Sending microphone audio to %1$s</string>
-    <string name="notification_text_muted">Microphone muted (connected to %1$s)</string>
+    <string name="notification_text_muted">Microphone muted (%1$s)</string>
     <string name="notification_short_live">LIVE</string>
     <string name="notification_short_muted">MUTED</string>
     <string name="notification_short_connecting">SYNC</string>
 
     <string name="live_updates_banner_title">Live Updates / Now Bar</string>
-    <string name="live_updates_banner_text">Enable Live Updates to show DroidMic on the lock screen Now Bar.</string>
-    <string name="live_updates_settings_button">Open Settings</string>
-    <string name="live_updates_dismiss_button">Dismiss</string>
+    <string name="live_updates_banner_text">Allow Live Updates to display DroidMic on the Now Bar.</string>
+    <string name="live_updates_settings_button">Settings</string>
 
     <string name="language_dialog_title">Language</string>
-    <string name="language_option_system">System Default</string>
+    <string name="language_badge_system">Auto</string>
     <string name="language_option_ko">한국어</string>
     <string name="language_option_en">English</string>
-    <string name="language_badge_system">Auto</string>
-    <string name="language_badge_ko">한</string>
-    <string name="language_badge_en">EN</string>
-    <string name="language_switcher_cd">Change app language</string>
 
     <string name="error_invalid_endpoint">Enter a valid Mac IP address and port (1–65535).</string>
     <string name="error_mic_permission">Microphone permission is required before connecting.</string>

@@ -25,6 +25,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
+        popover.appearance = NSAppearance(named: .darkAqua)
         popover.delegate = self
         let hostingController = NSHostingController(
             rootView: MenuBarPopoverView(

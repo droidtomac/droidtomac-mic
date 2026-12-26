@@ -3,16 +3,16 @@
 "app.name" = "DroidMic";
 
 "status.stopped" = "Paused";
-"status.listening" = "Waiting";
-"status.connected" = "Connected";
+"status.listening" = "Standby";
+"status.connected" = "On Air";
 "status.muted" = "Muted";
 "status.error" = "Error";
 "status.blackhole_missing" = "Setup Needed";
 
 "status_bar.accessibility_error" = "DroidMic — Error";
 "status_bar.accessibility_muted" = "DroidMic — Muted";
-"status_bar.accessibility_connected" = "DroidMic — Connected";
-"status_bar.accessibility_listening" = "DroidMic — Waiting for phone";
+"status_bar.accessibility_connected" = "DroidMic — On Air";
+"status_bar.accessibility_listening" = "DroidMic — Standby";
 "status_bar.accessibility_stopped" = "DroidMic — Paused";
 "status_bar.tooltip_fmt" = "DroidMic — %@";
 
@@ -20,50 +20,33 @@
 "menu.local_fmt" = "Address: %@";
 "menu.quit_app" = "Quit DroidMic";
 
-"guide.toggle_help" = "Show or hide Quick Setup Guide";
-"guide.title" = "Quick Setup Guide";
-"guide.dismiss" = "Got it";
-"guide.step1" = "Open **DroidMic** on your phone and tap **Connect**";
-"guide.step2" = "Click **Open Sound Settings** below and choose **BlackHole 2ch** as Input";
-"guide.step3" = "Speak naturally in Zoom, Dictation, or Voice Memos";
-
 "blackhole.missing.title" = "BlackHole 2ch Required";
-"blackhole.missing.description" = "Install BlackHole 2ch so Mac apps can use your phone as a microphone. DroidMic never plays audio through your speakers by accident.";
+"blackhole.missing.description" = "Install BlackHole 2ch to route your phone as a Mac virtual microphone.";
 "blackhole.download" = "Download BlackHole";
 
 "common.copy" = "Copy";
 "common.copied" = "Copied";
 "common.retry" = "Retry";
 
-"hero.connected_device_fmt" = "%@ connected";
-"hero.connected_phone" = "Phone connected";
-"hero.waiting_subtitle" = "Connect from your phone to start using it";
-"hero.paused_subtitle" = "Paused — click Resume to accept connections";
-"hero.muted_subtitle" = "Muted — your voice is not being sent";
-
-"audio.mic_level" = "Mic Level";
-"audio.level_muted" = "Muted";
-"audio.level_waiting" = "Waiting";
-"audio.level_quiet" = "Quiet";
-"audio.level_active" = "Active";
 "audio.mute" = "Mute";
 "audio.unmute" = "Unmute";
 "audio.volume" = "Mic Volume";
 "audio.volume_reset" = "Reset";
 
-"action.open_sound_settings" = "Open Sound Settings";
+"action.open_sound_settings" = "Sound Settings";
+"action.details" = "Details";
 "action.start_listening" = "Resume";
 "action.stop_listening" = "Pause";
 "action.quit" = "Quit";
 
-"advanced.title" = "Advanced & Details";
+"receiver.title" = "Receiver";
 
 "connection.direct_address" = "Direct Address";
 "connection.not_listening" = "Paused";
 "connection.copy_endpoint_help" = "Copy IP:Port for direct connection";
 
-"discovery.ready" = "Auto-discovery on";
-"discovery.starting" = "Starting auto-discovery…";
+"discovery.ready" = "Bonjour ready";
+"discovery.starting" = "Starting Bonjour…";
 
 "telemetry.packets" = "Packets";
 "telemetry.packets_lost_fmt" = "%llu lost";
@@ -78,16 +61,13 @@
 "output.refresh_help" = "Refresh audio output devices";
 "output.blackhole_not_installed" = "BlackHole 2ch (Not Installed)";
 "output.virtual_mic_fmt" = "%@ (Virtual Mic)";
-"output.non_blackhole_warning_fmt" = "Non-BlackHole output selected. Audio will play to \"%@\" instead of a virtual microphone and may cause speaker feedback.";
+"output.non_blackhole_warning_fmt" = "Output is set to \"%@\", which may cause speaker echo.";
 "output.switch_to_fmt" = "Switch to %@";
 
 "language.title" = "Language";
 "language.system" = "System";
 "language.korean" = "한국어";
 "language.english" = "English";
-"language.short_system" = "Auto";
-"language.short_korean" = "한";
-"language.short_english" = "EN";
 
 "error.null_pointer" = "Audio receiver is not initialized.";
 "error.invalid_argument" = "Invalid configuration parameter.";

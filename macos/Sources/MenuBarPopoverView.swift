@@ -2,596 +2,597 @@ import AppKit
 import SwiftUI
 
 struct MenuBarPopoverView: View {
-    private static let quickGuideDismissedKey = "droidmic.quickGuideDismissed"
-
     @ObservedObject var bridge: DroidMicBridge
     @ObservedObject var l10n: LocalizationManager = .shared
     let onQuit: () -> Void
 
-    @State private var showQuickGuide: Bool
-    @State private var isAdvancedExpanded = false
+    @State private var isDetailsExpanded = false
     @State private var copiedEndpoint = false
     @State private var copiedBrewCommand = false
 
-    init(bridge: DroidMicBridge, onQuit: @escaping () -> Void) {
-        self.bridge = bridge
-        self.onQuit = onQuit
-        let dismissed = UserDefaults.standard.bool(forKey: Self.quickGuideDismissedKey)
-        _showQuickGuide = State(initialValue: !dismissed)
-    }
+    // Concept C: Obsidian Monochrome tokens
+    private let obsidianSurface = Color(red: 0x0F / 255.0, green: 0x0F / 255.0, blue: 0x0F / 255.0)
+    private let elevatedSurface = Color(red: 0x1E / 255.0, green: 0x1E / 255.0, blue: 0x22 / 255.0)
+    private let inkPrimary = Color(red: 0xFA / 255.0, green: 0xFA / 255.0, blue: 0xFA / 255.0)
+    private let inkSecondary = Color(red: 0xA1 / 255.0, green: 0xA1 / 255.0, blue: 0xAA / 255.0)
+    private let inkTertiary = Color(red: 0x71 / 255.0, green: 0x71 / 255.0, blue: 0x7A / 255.0)
+    private let inkOnLight = Color(red: 0x09 / 255.0, green: 0x09 / 255.0, blue: 0x09 / 255.0)
+    private let hairlineColor = Color.white.opacity(0.10)
+    private let liveRed = Color(red: 0xEF / 255.0, green: 0x44 / 255.0, blue: 0x44 / 255.0)
+    private let warningAmber = Color(red: 0xF5 / 255.0, green: 0x9E / 255.0, blue: 0x0B / 255.0)
+    private let errorCoral = Color(red: 0xFF / 255.0, green: 0x45 / 255.0, blue: 0x3A / 255.0)
 
-    private var statusTint: Color {
+    private var headlineText: String {
         if bridge.isBlackHoleMissing || bridge.stats.state == .error {
-            return .red
+            return l10n.string("status.error")
         }
         if bridge.isRunning && bridge.isMuted {
-            return .orange
+            return l10n.string("status.muted")
         }
         switch bridge.stats.state {
         case .connected:
-            return .green
+            return l10n.string("status.connected")
         case .listening:
-            return .blue
+            return l10n.string("status.listening")
         case .idle:
-            return .secondary
+            return l10n.string("status.stopped")
         case .error:
-            return .red
+            return l10n.string("status.error")
         }
     }
 
-    private var headerSymbolName: String {
-        if bridge.isBlackHoleMissing || bridge.stats.state == .error {
-            return "exclamationmark.triangle.fill"
+    private var peerLineText: String {
+        let device = bridge.activeDeviceDisplayName
+        if bridge.isConnected {
+            let peer = bridge.connectedPeerDisplay
+            return peer.isEmpty ? device : "\(peer) · \(device)"
         }
-        if bridge.isRunning && bridge.isMuted {
-            return "mic.slash.fill"
-        }
-        return bridge.isConnected ? "mic.fill" : "mic"
+        return device
     }
 
     private var volumePercentText: String {
         "\(Int((bridge.gain * 100.0).rounded()))%"
     }
 
-    private var heroSubtitleText: String {
-        if !bridge.isRunning {
-            return l10n.string("hero.paused_subtitle")
-        }
-        if bridge.isMuted {
-            return l10n.string("hero.muted_subtitle")
-        }
-        if bridge.isConnected {
-            let peer = bridge.connectedPeerDisplay
-            return peer.isEmpty
-                ? l10n.string("hero.connected_phone")
-                : l10n.format("hero.connected_device_fmt", peer)
-        }
-        return l10n.string("hero.waiting_subtitle")
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 14) {
             headerSection
 
+            AudioLevelMeterView(
+                rms: bridge.smoothedRms,
+                peak: bridge.heldPeak,
+                phase: bridge.meterPhase,
+                isMuted: bridge.isMuted,
+                isConnected: bridge.isConnected
+            )
+            .padding(.vertical, 2)
+
             if bridge.isBlackHoleMissing {
-                blackHoleMissingCard
+                hairline
+                blackHoleMissingSection
             } else if let error = bridge.errorMessage, !error.isEmpty {
-                genericErrorCard(message: error)
+                hairline
+                genericErrorSection(message: error)
             }
 
             if bridge.isNonBlackHoleSelected {
-                nonBlackHoleWarningCard
+                hairline
+                nonBlackHoleWarningSection
             }
 
-            if showQuickGuide {
-                quickGuideCard
+            hairline
+
+            volumeAndMuteSection
+
+            if isDetailsExpanded {
+                hairline
+                detailsDrawerSection
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            heroMicCard
-            quickActionBar
-            advancedDisclosureSection
-
-            Divider()
+            hairline
 
             footerSection
         }
-        .padding(14)
-        .frame(width: 356)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(width: 296)
+        .background(obsidianSurface)
+        .preferredColorScheme(.dark)
     }
 
-    // MARK: - Header
+    // MARK: - Hairline
+
+    private var hairline: some View {
+        Rectangle()
+            .fill(hairlineColor)
+            .frame(height: 1)
+    }
+
+    // MARK: - Top Editorial Header
 
     private var headerSection: some View {
-        HStack(spacing: 8) {
-            Image(systemName: headerSymbolName)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(statusTint)
-                .frame(width: 26, height: 26)
-                .background(statusTint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-
-            Text(l10n.string("app.name"))
-                .font(.headline)
-
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(statusTint)
-                    .frame(width: 6, height: 6)
-                Text(bridge.statusLabel)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(statusTint)
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(headlineText)
+                    .font(.system(size: 20, weight: .bold))
+                    .tracking(-0.5)
+                    .foregroundStyle(inkPrimary)
                     .lineLimit(1)
+
+                Text(peerLineText)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(statusTint.opacity(0.12), in: Capsule())
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 6)
 
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    showQuickGuide.toggle()
-                }
-                if !showQuickGuide {
-                    UserDefaults.standard.set(true, forKey: Self.quickGuideDismissedKey)
-                }
-            } label: {
-                Image(systemName: showQuickGuide ? "questionmark.circle.fill" : "questionmark.circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(showQuickGuide ? Color.accentColor : Color.secondary)
-            }
-            .buttonStyle(.borderless)
-            .help(l10n.string("guide.toggle_help"))
-            .accessibilityLabel(l10n.string("guide.toggle_help"))
-
-            Menu {
-                ForEach(AppLanguage.allCases) { option in
-                    Button {
-                        l10n.language = option
-                    } label: {
-                        HStack {
-                            Text(l10n.displayName(for: option))
-                            if l10n.language == option {
-                                Image(systemName: "checkmark")
+            HStack(spacing: 8) {
+                if bridge.isConnected {
+                    HStack(spacing: 5) {
+                        ZStack {
+                            if !bridge.isMuted {
+                                Circle()
+                                    .fill(liveRed.opacity(0.32))
+                                    .frame(width: 12, height: 12)
                             }
+                            Circle()
+                                .fill(bridge.isMuted ? inkSecondary : liveRed)
+                                .frame(width: 6, height: 6)
                         }
+                        Text(bridge.formattedSessionDuration)
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(bridge.isMuted ? inkSecondary : inkPrimary)
                     }
+                    .padding(.top, 4)
                 }
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "globe")
-                        .font(.caption2)
-                    Text(l10n.shortDisplayName(for: l10n.language))
-                        .font(.caption2.weight(.medium))
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        isDetailsExpanded.toggle()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isDetailsExpanded ? inkPrimary : inkSecondary)
+                        .frame(width: 26, height: 26)
+                        .background(
+                            isDetailsExpanded ? elevatedSurface : Color.clear,
+                            in: Circle()
+                        )
+                        .contentShape(Circle())
                 }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .buttonStyle(.plain)
+                .help(l10n.string("action.details"))
+                .accessibilityLabel(l10n.string("action.details"))
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(l10n.string("language.title"))
-            .accessibilityLabel(l10n.string("language.title"))
         }
     }
 
-    // MARK: - Error & Safety Cards
+    // MARK: - Inline Safety Banners (Zero Card Boxes)
 
-    private var blackHoleMissingCard: some View {
+    private var blackHoleMissingSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 7) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                    .font(.subheadline)
+                    .font(.system(size: 12))
+                    .foregroundStyle(errorCoral)
+                    .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(l10n.string("blackhole.missing.title"))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(inkPrimary)
                     Text(l10n.string("blackhole.missing.description"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             HStack(spacing: 6) {
                 Text("brew install blackhole-2ch")
-                    .font(.system(.caption2, design: .monospaced))
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(inkSecondary)
                     .lineLimit(1)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
 
-                Button(copiedBrewCommand ? l10n.string("common.copied") : l10n.string("common.copy")) {
+                Button {
                     copyToPasteboard("brew install blackhole-2ch")
                     copiedBrewCommand = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         copiedBrewCommand = false
                     }
+                } label: {
+                    Text(copiedBrewCommand ? l10n.string("common.copied") : l10n.string("common.copy"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(inkPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
-                .controlSize(.small)
+                .buttonStyle(.plain)
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Button {
                     bridge.retryBlackHoleAndStart()
                 } label: {
-                    Label(l10n.string("common.retry"), systemImage: "arrow.clockwise")
+                    Text(l10n.string("common.retry"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(inkOnLight)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(inkPrimary, in: Capsule())
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.plain)
 
                 if let url = URL(string: "https://existential.audio/blackhole/") {
                     Link(l10n.string("blackhole.download"), destination: url)
-                        .font(.caption)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(inkSecondary)
                 }
             }
         }
-        .padding(10)
-        .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.red.opacity(0.28), lineWidth: 1)
-        )
     }
 
-    private func genericErrorCard(message: String) -> some View {
+    private func genericErrorSection(message: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(.red)
+                .font(.system(size: 12))
+                .foregroundStyle(errorCoral)
+                .padding(.top, 1)
             VStack(alignment: .leading, spacing: 6) {
                 Text(message)
-                    .font(.caption)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(l10n.string("common.retry")) {
+                Button {
                     bridge.startListening()
+                } label: {
+                    Text(l10n.string("common.retry"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(inkOnLight)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(inkPrimary, in: Capsule())
                 }
-                .controlSize(.small)
+                .buttonStyle(.plain)
             }
             Spacer(minLength: 0)
         }
-        .padding(9)
-        .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.red.opacity(0.25), lineWidth: 1)
-        )
     }
 
-    private var nonBlackHoleWarningCard: some View {
+    private var nonBlackHoleWarningSection: some View {
         HStack(alignment: .top, spacing: 7) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-                .font(.caption)
-            VStack(alignment: .leading, spacing: 4) {
+                .font(.system(size: 11.5))
+                .foregroundStyle(warningAmber)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 5) {
                 Text(l10n.format("output.non_blackhole_warning_fmt", bridge.selectedDeviceName))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let bh = bridge.outputDevices.first(where: { $0.isBlackHole }) {
-                    Button(l10n.format("output.switch_to_fmt", bh.name)) {
+                    Button {
                         bridge.selectOutputDevice(bh.name)
+                    } label: {
+                        Text(l10n.format("output.switch_to_fmt", bh.name))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(warningAmber)
                     }
-                    .buttonStyle(.link)
-                    .font(.caption2)
+                    .buttonStyle(.plain)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(9)
-        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.orange.opacity(0.32), lineWidth: 1)
-        )
     }
 
-    // MARK: - 3-Step Quick Guide
+    // MARK: - Mic Volume + Circular Mute Toggle
 
-    private var quickGuideCard: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Label(l10n.string("guide.title"), systemImage: "sparkles")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                Spacer()
-                Button(l10n.string("guide.dismiss")) {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        showQuickGuide = false
-                    }
-                    UserDefaults.standard.set(true, forKey: Self.quickGuideDismissedKey)
-                }
-                .buttonStyle(.borderless)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-            }
-
-            guideStepRow(number: "1", text: l10n.string("guide.step1"))
-            guideStepRow(number: "2", text: l10n.string("guide.step2"))
-            guideStepRow(number: "3", text: l10n.string("guide.step3"))
-        }
-        .padding(10)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(Color.accentColor.opacity(0.22), lineWidth: 1)
-        )
-    }
-
-    private func guideStepRow(number: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 7) {
-            Text(number)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 16, height: 16)
-                .background(Color.accentColor.opacity(0.15), in: Circle())
-                .padding(.top, 1)
-
-            markdownText(text)
-                .font(.caption)
-                .foregroundStyle(.primary.opacity(0.88))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    // MARK: - Hero Mic Card
-
-    private var heroMicCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusTint)
-                    .frame(width: 7, height: 7)
-                Text(heroSubtitleText)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(bridge.isConnected ? .primary : .secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            AudioLevelMeterView(
-                rms: bridge.smoothedRms,
-                peak: bridge.heldPeak,
-                isMuted: bridge.isMuted,
-                isConnected: bridge.isConnected
-            )
-
-            Button {
-                bridge.toggleMute()
-            } label: {
-                Label(
-                    bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"),
-                    systemImage: bridge.isMuted ? "mic.slash.fill" : "mic.fill"
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(bridge.isMuted ? .orange : .accentColor)
-            .controlSize(.regular)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
+    private var volumeAndMuteSection: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(l10n.string("audio.volume"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(volumePercentText)
-                        .font(.caption.monospacedDigit().weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(inkSecondary)
+
+                    Spacer(minLength: 4)
+
                     if abs(bridge.gain - 1.0) > 0.01 {
-                        Button(l10n.string("audio.volume_reset")) {
+                        Button {
                             bridge.setGain(1.0)
+                        } label: {
+                            Text(l10n.string("audio.volume_reset"))
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(inkTertiary)
                         }
-                        .buttonStyle(.link)
-                        .font(.caption2)
+                        .buttonStyle(.plain)
                     }
+
+                    Text(volumePercentText)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(inkPrimary)
                 }
 
-                Slider(
+                MonochromeVolumeSlider(
                     value: Binding(
                         get: { bridge.gain },
                         set: { bridge.setGain($0) }
                     ),
-                    in: 0.0...2.0,
-                    step: 0.02
+                    range: 0.0...2.0,
+                    onReset: { bridge.setGain(1.0) }
                 )
+            }
+
+            Button {
+                bridge.toggleMute()
+            } label: {
+                Image(systemName: bridge.isMuted ? "mic.slash.fill" : "mic.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(bridge.isMuted ? inkOnLight : inkPrimary)
+                    .frame(width: 36, height: 36)
+                    .background(
+                        bridge.isMuted ? inkPrimary : elevatedSurface,
+                        in: Circle()
+                    )
+            }
+            .buttonStyle(.plain)
+            .help(bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"))
+            .accessibilityLabel(bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"))
+        }
+    }
+
+    // MARK: - Inline Details Drawer
+
+    private var detailsDrawerSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Output Device Picker
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(l10n.string("output.device_title"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(inkTertiary)
+                    Spacer()
+                    Button {
+                        bridge.refreshOutputDevices(preserveExplicitSelection: true)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(inkSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.string("output.refresh_help"))
+                    .accessibilityLabel(l10n.string("output.refresh_help"))
+                }
+
+                Picker(
+                    l10n.string("output.device_title"),
+                    selection: Binding(
+                        get: { bridge.selectedDeviceName },
+                        set: { bridge.selectOutputDevice($0) }
+                    )
+                ) {
+                    if !bridge.hasBlackHoleDevice {
+                        Text(l10n.string("output.blackhole_not_installed"))
+                            .tag(DroidMicBridge.blackHoleDefaultSelection)
+                    }
+                    ForEach(bridge.outputDevices) { device in
+                        Text(device.isBlackHole ? l10n.format("output.virtual_mic_fmt", device.name) : device.name)
+                            .tag(device.name)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
                 .controlSize(.small)
             }
-        }
-        .padding(12)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
 
-    // MARK: - Quick Action Bar
+            // Language Picker
+            HStack {
+                Text(l10n.string("language.title"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(inkTertiary)
 
-    private var quickActionBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                openMacSoundSettings()
-            } label: {
-                Label(l10n.string("action.open_sound_settings"), systemImage: "speaker.wave.2.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
+                Spacer()
 
-            Button {
-                bridge.toggleListening()
-            } label: {
-                Label(
-                    bridge.isRunning ? l10n.string("action.stop_listening") : l10n.string("action.start_listening"),
-                    systemImage: bridge.isRunning ? "pause.circle.fill" : "play.circle.fill"
-                )
-            }
-            .buttonStyle(.bordered)
-            .tint(bridge.isRunning ? nil : .accentColor)
-            .controlSize(.regular)
-        }
-    }
-
-    // MARK: - Collapsible Advanced & Details
-
-    private var advancedDisclosureSection: some View {
-        DisclosureGroup(isExpanded: $isAdvancedExpanded) {
-            VStack(alignment: .leading, spacing: 10) {
-                // Output Device Picker
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(l10n.string("output.device_title"))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Spacer()
+                HStack(spacing: 4) {
+                    ForEach(AppLanguage.allCases) { option in
+                        let selected = l10n.language == option
                         Button {
-                            bridge.refreshOutputDevices(preserveExplicitSelection: true)
+                            l10n.language = option
                         } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.caption)
+                            Text(l10n.displayName(for: option))
+                                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? inkOnLight : inkSecondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    selected ? inkPrimary : elevatedSurface,
+                                    in: Capsule()
+                                )
                         }
-                        .buttonStyle(.borderless)
-                        .help(l10n.string("output.refresh_help"))
-                        .accessibilityLabel(l10n.string("output.refresh_help"))
-                    }
-
-                    Picker(
-                        l10n.string("output.device_title"),
-                        selection: Binding(
-                            get: { bridge.selectedDeviceName },
-                            set: { bridge.selectOutputDevice($0) }
-                        )
-                    ) {
-                        if !bridge.hasBlackHoleDevice {
-                            Text(l10n.string("output.blackhole_not_installed"))
-                                .tag(DroidMicBridge.blackHoleDefaultSelection)
-                        }
-                        ForEach(bridge.outputDevices) { device in
-                            Text(device.isBlackHole ? l10n.format("output.virtual_mic_fmt", device.name) : device.name)
-                                .tag(device.name)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                }
-
-                Divider()
-
-                // Direct Connection Address (IP:Port) + Copy
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(l10n.string("connection.direct_address"))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if bridge.isRunning {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(bridge.bonjourPublished ? Color.green : Color.orange)
-                                    .frame(width: 5, height: 5)
-                                Text(bridge.bonjourPublished ? l10n.string("discovery.ready") : l10n.string("discovery.starting"))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
-                    HStack(spacing: 6) {
-                        Text(bridge.listeningEndpoint)
-                            .font(.caption.monospacedDigit().weight(.medium))
-                            .textSelection(.enabled)
-                        Spacer()
-                        if bridge.stats.boundPort > 0 {
-                            Button {
-                                copyToPasteboard(bridge.listeningEndpoint)
-                                copiedEndpoint = true
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                    copiedEndpoint = false
-                                }
-                            } label: {
-                                HStack(spacing: 3) {
-                                    Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
-                                        .font(.caption2)
-                                    Text(copiedEndpoint ? l10n.string("common.copied") : l10n.string("common.copy"))
-                                        .font(.caption2)
-                                }
-                            }
-                            .buttonStyle(.borderless)
-                            .help(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
-                            .accessibilityLabel(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
-                        }
-                    }
-                }
-
-                if bridge.isRunning {
-                    Divider()
-
-                    HStack(spacing: 0) {
-                        telemetryMetric(
-                            title: l10n.string("telemetry.packets"),
-                            value: "\(bridge.stats.packetsReceived)",
-                            detail: l10n.format("telemetry.packets_lost_fmt", bridge.stats.packetsLost),
-                            detailColor: bridge.stats.packetsLost > 0 ? .orange : .secondary
-                        )
-                        Spacer()
-                        telemetryMetric(
-                            title: l10n.string("telemetry.jitter"),
-                            value: String(format: "%.1f ms", bridge.stats.jitterMs),
-                            detail: bridge.stats.driftPpm != 0
-                                ? l10n.format("telemetry.drift_ppm_fmt", bridge.stats.driftPpm)
-                                : l10n.string("telemetry.steady")
-                        )
-                        Spacer()
-                        telemetryMetric(
-                            title: l10n.string("telemetry.buffer"),
-                            value: String(format: "%.1f ms", bridge.stats.bufferMs),
-                            detail: bridge.stats.targetBufferMs > 0
-                                ? l10n.format("telemetry.target_ms_fmt", bridge.stats.targetBufferMs)
-                                : (bridge.stats.outputSampleRate > 0
-                                    ? l10n.format("telemetry.sample_rate_khz_fmt", bridge.stats.outputSampleRate / 1000)
-                                    : "—")
-                        )
+                        .buttonStyle(.plain)
                     }
                 }
             }
-            .padding(.top, 8)
-        } label: {
-            Text(l10n.string("advanced.title"))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+
+            // Local IP:Port + Copy
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(l10n.string("connection.direct_address"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(inkTertiary)
+                    Spacer()
+                    if bridge.isRunning {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(bridge.bonjourPublished ? Color(red: 0x2D / 255.0, green: 0xD4 / 255.0, blue: 0xBF / 255.0) : warningAmber)
+                                .frame(width: 5, height: 5)
+                            Text(bridge.bonjourPublished ? l10n.string("discovery.ready") : l10n.string("discovery.starting"))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(inkTertiary)
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text(bridge.listeningEndpoint)
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(inkPrimary)
+                        .textSelection(.enabled)
+                    Spacer()
+                    if bridge.stats.boundPort > 0 {
+                        Button {
+                            copyToPasteboard(bridge.listeningEndpoint)
+                            copiedEndpoint = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                copiedEndpoint = false
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 10.5))
+                                Text(copiedEndpoint ? l10n.string("common.copied") : l10n.string("common.copy"))
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundStyle(copiedEndpoint ? inkPrimary : inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
+                        .accessibilityLabel(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
+                    }
+                }
+            }
+
+            // Pause / Resume Listening
+            HStack {
+                Text(l10n.string("receiver.title"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(inkTertiary)
+                Spacer()
+                Button {
+                    bridge.toggleListening()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: bridge.isRunning ? "pause.fill" : "play.fill")
+                            .font(.system(size: 10))
+                        Text(bridge.isRunning ? l10n.string("action.stop_listening") : l10n.string("action.start_listening"))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(bridge.isRunning ? inkPrimary : inkOnLight)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        bridge.isRunning ? elevatedSurface : inkPrimary,
+                        in: Capsule()
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Telemetry
+            if bridge.isRunning {
+                HStack(spacing: 0) {
+                    telemetryMetric(
+                        title: l10n.string("telemetry.packets"),
+                        value: "\(bridge.stats.packetsReceived)",
+                        detail: l10n.format("telemetry.packets_lost_fmt", bridge.stats.packetsLost),
+                        detailColor: bridge.stats.packetsLost > 0 ? warningAmber : inkTertiary
+                    )
+                    Spacer()
+                    telemetryMetric(
+                        title: l10n.string("telemetry.jitter"),
+                        value: String(format: "%.1f ms", bridge.stats.jitterMs),
+                        detail: bridge.stats.driftPpm != 0
+                            ? l10n.format("telemetry.drift_ppm_fmt", bridge.stats.driftPpm)
+                            : l10n.string("telemetry.steady"),
+                        detailColor: inkTertiary
+                    )
+                    Spacer()
+                    telemetryMetric(
+                        title: l10n.string("telemetry.buffer"),
+                        value: String(format: "%.1f ms", bridge.stats.bufferMs),
+                        detail: bridge.stats.targetBufferMs > 0
+                            ? l10n.format("telemetry.target_ms_fmt", bridge.stats.targetBufferMs)
+                            : (bridge.stats.outputSampleRate > 0
+                                ? l10n.format("telemetry.sample_rate_khz_fmt", bridge.stats.outputSampleRate / 1000)
+                                : "—"),
+                        detailColor: inkTertiary
+                    )
+                }
+                .padding(.top, 2)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func telemetryMetric(
         title: String,
         value: String,
         detail: String,
-        detailColor: Color = .secondary
+        detailColor: Color
     ) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 10.5))
+                .foregroundStyle(inkTertiary)
             Text(value)
-                .font(.caption.monospacedDigit().weight(.semibold))
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(inkPrimary)
             Text(detail)
-                .font(.caption2.monospacedDigit())
+                .font(.system(size: 10.5).monospacedDigit())
                 .foregroundStyle(detailColor)
         }
     }
 
-    // MARK: - Footer
+    // MARK: - Clean Footer Row
 
     private var footerSection: some View {
-        HStack {
-            Spacer()
-            Button(l10n.string("action.quit")) {
-                onQuit()
+        HStack(spacing: 8) {
+            Button {
+                openMacSoundSettings()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "speaker.wave.2")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Text(l10n.string("action.open_sound_settings"))
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(inkPrimary)
             }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    isDetailsExpanded.toggle()
+                }
+            } label: {
+                Text(l10n.string("action.details"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isDetailsExpanded ? inkPrimary : inkSecondary)
+            }
+            .buttonStyle(.plain)
+
+            Text("·")
+                .font(.system(size: 12))
+                .foregroundStyle(inkTertiary)
+
+            Button {
+                onQuit()
+            } label: {
+                Text(l10n.string("action.quit"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(inkSecondary)
+            }
+            .buttonStyle(.plain)
             .keyboardShortcut("q", modifiers: .command)
-            .controlSize(.regular)
         }
     }
 
@@ -608,16 +609,64 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private func markdownText(_ source: String) -> Text {
-        if let attributed = try? AttributedString(markdown: source) {
-            return Text(attributed)
-        }
-        return Text(source)
-    }
-
     private func copyToPasteboard(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
+    }
+}
+
+// MARK: - Sleek Monochrome Volume Slider
+
+private struct MonochromeVolumeSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let onReset: () -> Void
+
+    private let trackHeight: CGFloat = 4
+    private let thumbSize: CGFloat = 14
+
+    private var normalized: CGFloat {
+        let span = max(range.upperBound - range.lowerBound, 0.0001)
+        let clamped = min(max(value, range.lowerBound), range.upperBound)
+        return CGFloat((clamped - range.lowerBound) / span)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let usableWidth = max(geo.size.width - thumbSize, 1)
+            let thumbX = usableWidth * normalized
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.16))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(Color(red: 0xFA / 255.0, green: 0xFA / 255.0, blue: 0xFA / 255.0))
+                    .frame(width: thumbX + thumbSize * 0.5, height: trackHeight)
+
+                Circle()
+                    .fill(Color(red: 0xFA / 255.0, green: 0xFA / 255.0, blue: 0xFA / 255.0))
+                    .frame(width: thumbSize, height: thumbSize)
+                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                    .offset(x: thumbX)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        let fraction = min(max((gesture.location.x - thumbSize * 0.5) / usableWidth, 0), 1)
+                        let raw = range.lowerBound + Double(fraction) * (range.upperBound - range.lowerBound)
+                        let stepped = (raw / 0.02).rounded() * 0.02
+                        value = min(max(stepped, range.lowerBound), range.upperBound)
+                    }
+            )
+            .onTapGesture(count: 2) {
+                onReset()
+            }
+        }
+        .frame(height: 18)
     }
 }
