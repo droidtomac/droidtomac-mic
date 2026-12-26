@@ -2,24 +2,41 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MASTER_PNG="${1:-$ROOT_DIR/assets/AppIcon-1024.png}"
+MASTER_PNG_OUT="$ROOT_DIR/assets/AppIcon-1024.png"
 MACOS_ICNS_OUT="$ROOT_DIR/macos/Resources/AppIcon.icns"
-ANDROID_RES_DIR="$ROOT_DIR/android/app/src/main/res"
+PREVIEW_512_OUT=""
 
-if [[ ! -f "$MASTER_PNG" ]]; then
-    echo "ERROR: Master icon not found: $MASTER_PNG" >&2
-    exit 1
-fi
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --preview)
+            if [[ $# -lt 2 ]]; then
+                echo "ERROR: --preview requires an output path" >&2
+                exit 1
+            fi
+            PREVIEW_512_OUT="$2"
+            shift 2
+            ;;
+        -h|--help)
+            echo "Usage: $0 [--preview <path-to-512px-png>]"
+            echo "Renders the DroidMic mobile vector icon into assets/AppIcon-1024.png and macos/Resources/AppIcon.icns."
+            exit 0
+            ;;
+        *)
+            echo "ERROR: Unknown argument: $1" >&2
+            exit 1
+            ;;
+    esac
+done
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/droidmic-icons.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 ICONSET_DIR="$TMP_DIR/AppIcon.iconset"
-mkdir -p "$ICONSET_DIR" "$(dirname "$MACOS_ICNS_OUT")"
+mkdir -p "$ICONSET_DIR" "$(dirname "$MASTER_PNG_OUT")" "$(dirname "$MACOS_ICNS_OUT")"
 
-echo "==> Generating macOS HIG squircle iconset and Android launcher icons from $MASTER_PNG..."
+echo "==> Rendering DroidMic vector icon (matching Android ic_launcher_foreground/background)..."
 
-swift - "$MASTER_PNG" "$ICONSET_DIR" "$ANDROID_RES_DIR" <<'SWIFT'
+swift - "$MASTER_PNG_OUT" "$ICONSET_DIR" "$PREVIEW_512_OUT" <<'SWIFT'
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -27,21 +44,23 @@ import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
 guard args.count == 4 else {
-    fputs("Usage: swift - <master_png> <iconset_dir> <android_res_dir>\n", stderr)
+    fputs("Usage: swift - <master_png_out> <iconset_dir> <preview_512_out>\n", stderr)
     exit(1)
 }
 
-let masterPath = args[1]
+let masterPngOut = args[1]
 let iconsetDir = args[2]
-let androidResDir = args[3]
-
-guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: masterPath) as CFURL, nil),
-      let masterImage = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-    fputs("ERROR: Failed to load master PNG: \(masterPath)\n", stderr)
-    exit(1)
-}
+let preview512Out = args[3]
 
 let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+// Exact colors from android/app/src/main/res/values/colors.xml & ic_launcher_foreground.xml:
+//   launcher_bg:     #111827
+//   launcher_accent: #3B82F6
+//   cradle & stand:  #FFFFFF
+let colorBg = CGColor(colorSpace: srgbSpace, components: [17.0 / 255.0, 24.0 / 255.0, 39.0 / 255.0, 1.0])!
+let colorAccent = CGColor(colorSpace: srgbSpace, components: [59.0 / 255.0, 130.0 / 255.0, 246.0 / 255.0, 1.0])!
+let colorWhite = CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 1.0])!
 
 func makeContext(width: Int, height: Int) -> CGContext {
     guard let ctx = CGContext(
@@ -89,6 +108,74 @@ func resizeImage(_ image: CGImage, size: Int) -> CGImage {
     return out
 }
 
+/// Draws the exact Android VectorDrawable from:
+///   - android/app/src/main/res/drawable/ic_launcher_background.xml
+///   - android/app/src/main/res/drawable/ic_launcher_foreground.xml
+///
+/// The Android foreground spans x in [32, 76] (width 44, center 54) and y in [28, 86]
+/// (height 58, center 57) inside a 108x108 adaptive-icon viewport (72x72 visible mask).
+/// Framing an 84x84 window centered at (54, 57) preserves the exact vector geometry and
+/// proportions while giving optically balanced ~15.5% top/bottom padding inside the macOS plate.
+func drawDroidMicVector(in ctx: CGContext, rect: CGRect) {
+    ctx.saveGState()
+
+    // Solid background (#111827) matching ic_launcher_background.xml
+    ctx.setFillColor(colorBg)
+    ctx.fill(rect)
+
+    let viewportSpan: CGFloat = 84.0
+    let centerX: CGFloat = 54.0
+    let centerY: CGFloat = 57.0
+    let originX = centerX - viewportSpan / 2.0
+    let originY = centerY - viewportSpan / 2.0
+    let scale = rect.width / viewportSpan
+
+    // Map Android Y-down viewport coordinates into CoreGraphics Y-up coordinates
+    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(
+            x: rect.minX + (x - originX) * scale,
+            y: rect.maxY - (y - originY) * scale
+        )
+    }
+
+    // Path 1: Blue microphone capsule (#3B82F6)
+    // android:pathData="M54,28c5.52,0 10,4.48 10,10v18c0,5.52 -4.48,10 -10,10s-10,-4.48 -10,-10V38C44,32.48 48.48,28 54,28z"
+    let capsule = CGMutablePath()
+    capsule.move(to: pt(54, 28))
+    capsule.addCurve(to: pt(64, 38), control1: pt(59.52, 28), control2: pt(64, 32.48))
+    capsule.addLine(to: pt(64, 56))
+    capsule.addCurve(to: pt(54, 66), control1: pt(64, 61.52), control2: pt(59.52, 66))
+    capsule.addCurve(to: pt(44, 56), control1: pt(48.48, 66), control2: pt(44, 61.52))
+    capsule.addLine(to: pt(44, 38))
+    capsule.addCurve(to: pt(54, 28), control1: pt(44, 32.48), control2: pt(48.48, 28))
+    capsule.closeSubpath()
+
+    ctx.addPath(capsule)
+    ctx.setFillColor(colorAccent)
+    ctx.fillPath()
+
+    // Path 2: White microphone cradle and stand (#FFFFFFFF)
+    // android:pathData="M71,56c0,9.39 -7.61,17 -17,17s-17,-7.61 -17,-17h-5c0,11.33 8.58,20.66 19.5,21.86V86h5v-8.14C67.42,76.66 76,67.33 76,56H71z"
+    let cradle = CGMutablePath()
+    cradle.move(to: pt(71, 56))
+    cradle.addCurve(to: pt(54, 73), control1: pt(71, 65.39), control2: pt(63.39, 73))
+    cradle.addCurve(to: pt(37, 56), control1: pt(44.61, 73), control2: pt(37, 65.39))
+    cradle.addLine(to: pt(32, 56))
+    cradle.addCurve(to: pt(51.5, 77.86), control1: pt(32, 67.33), control2: pt(40.58, 76.66))
+    cradle.addLine(to: pt(51.5, 86))
+    cradle.addLine(to: pt(56.5, 86))
+    cradle.addLine(to: pt(56.5, 77.86))
+    cradle.addCurve(to: pt(76, 56), control1: pt(67.42, 76.66), control2: pt(76, 67.33))
+    cradle.addLine(to: pt(71, 56))
+    cradle.closeSubpath()
+
+    ctx.addPath(cradle)
+    ctx.setFillColor(colorWhite)
+    ctx.fillPath()
+
+    ctx.restoreGState()
+}
+
 /// Apple continuous rounded rectangle (squircle) matching CALayer.cornerCurve = .continuous.
 /// Uses the standard G2-continuous 3-cubic-Bezier corner geometry (corner reach = 1.52866483 * r).
 func continuousSquirclePath(in rect: CGRect, cornerRadius: CGFloat) -> CGPath {
@@ -110,11 +197,9 @@ func continuousSquirclePath(in rect: CGRect, cornerRadius: CGFloat) -> CGPath {
 
     let path = CGMutablePath()
 
-    // Start on bottom edge moving right toward bottom-right corner
+    // Bottom edge -> bottom-right corner
     path.move(to: CGPoint(x: minX + kReach, y: minY))
     path.addLine(to: CGPoint(x: maxX - kReach, y: minY))
-
-    // Bottom-right corner
     path.addCurve(
         to: CGPoint(x: maxX - kP1A, y: minY + kP1B),
         control1: CGPoint(x: maxX - kC1, y: minY),
@@ -131,10 +216,8 @@ func continuousSquirclePath(in rect: CGRect, cornerRadius: CGFloat) -> CGPath {
         control2: CGPoint(x: maxX, y: minY + kC1)
     )
 
-    // Right edge up to top-right corner
+    // Right edge -> top-right corner
     path.addLine(to: CGPoint(x: maxX, y: maxY - kReach))
-
-    // Top-right corner
     path.addCurve(
         to: CGPoint(x: maxX - kP1B, y: maxY - kP1A),
         control1: CGPoint(x: maxX, y: maxY - kC1),
@@ -151,10 +234,8 @@ func continuousSquirclePath(in rect: CGRect, cornerRadius: CGFloat) -> CGPath {
         control2: CGPoint(x: maxX - kC1, y: maxY)
     )
 
-    // Top edge left to top-left corner
+    // Top edge -> top-left corner
     path.addLine(to: CGPoint(x: minX + kReach, y: maxY))
-
-    // Top-left corner
     path.addCurve(
         to: CGPoint(x: minX + kP1A, y: maxY - kP1B),
         control1: CGPoint(x: minX + kC1, y: maxY),
@@ -171,10 +252,8 @@ func continuousSquirclePath(in rect: CGRect, cornerRadius: CGFloat) -> CGPath {
         control2: CGPoint(x: minX, y: maxY - kC1)
     )
 
-    // Left edge down to bottom-left corner
+    // Left edge -> bottom-left corner
     path.addLine(to: CGPoint(x: minX, y: minY + kReach))
-
-    // Bottom-left corner
     path.addCurve(
         to: CGPoint(x: minX + kP1B, y: minY + kP1A),
         control1: CGPoint(x: minX, y: minY + kC1),
@@ -195,10 +274,19 @@ func continuousSquirclePath(in rect: CGRect, cornerRadius: CGFloat) -> CGPath {
     return path
 }
 
-// ============================================================================
-// 1. macOS HIG 1024x1024 Squircle Master & .iconset
-// ============================================================================
-func renderMacOSIcon1024(master: CGImage) -> CGImage {
+// 1. Render lossless 1024x1024 full-bleed square vector master (assets/AppIcon-1024.png)
+func renderFullBleedMaster1024() -> CGImage {
+    let ctx = makeContext(width: 1024, height: 1024)
+    drawDroidMicVector(in: ctx, rect: CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    guard let out = ctx.makeImage() else {
+        fputs("ERROR: Failed to render 1024x1024 master PNG\n", stderr)
+        exit(1)
+    }
+    return out
+}
+
+// 2. Render macOS HIG 1024x1024 continuous-squircle icon (824x824 centered, r = 185.4)
+func renderMacOSIcon1024() -> CGImage {
     let canvasSize: CGFloat = 1024
     let plateSize: CGFloat = 824
     let inset: CGFloat = (canvasSize - plateSize) / 2.0 // 100px
@@ -207,47 +295,46 @@ func renderMacOSIcon1024(master: CGImage) -> CGImage {
 
     let ctx = makeContext(width: 1024, height: 1024)
 
-    // Layer 1: Soft downward ambient drop shadow (Big Sur / Sonoma / Sequoia HIG)
+    // Layer 1: Soft downward ambient drop shadow (macOS HIG)
     ctx.saveGState()
     ctx.setShadow(
         offset: CGSize(width: 0, height: -14),
         blur: 28,
-        color: CGColor(colorSpace: srgbSpace, components: [0, 0, 0, 0.32])!
+        color: CGColor(colorSpace: srgbSpace, components: [0, 0, 0, 0.30])!
     )
     ctx.addPath(squircle)
-    ctx.setFillColor(CGColor(colorSpace: srgbSpace, components: [0.059, 0.090, 0.165, 1.0])!)
+    ctx.setFillColor(colorBg)
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Layer 2: Tighter contact shadow directly under the bottom edge
+    // Layer 2: Tighter contact shadow directly beneath the bottom edge
     ctx.saveGState()
     ctx.setShadow(
         offset: CGSize(width: 0, height: -3),
         blur: 6,
-        color: CGColor(colorSpace: srgbSpace, components: [0, 0, 0, 0.22])!
+        color: CGColor(colorSpace: srgbSpace, components: [0, 0, 0, 0.20])!
     )
     ctx.addPath(squircle)
-    ctx.setFillColor(CGColor(colorSpace: srgbSpace, components: [0.059, 0.090, 0.165, 1.0])!)
+    ctx.setFillColor(colorBg)
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Layer 3: Clipped master artwork inside the 824x824 squircle
+    // Layer 3: Crisp vector icon clipped inside the 824x824 continuous squircle
     ctx.saveGState()
     ctx.addPath(squircle)
     ctx.clip()
-    ctx.draw(master, in: plateRect)
+    drawDroidMicVector(in: ctx, rect: plateRect)
 
-    // Layer 4: Delicate inner rim + subtle top specular highlight for dark/light Finder separation
-    // Stroke path clipped to interior so half the stroke width (1.5px at 1024) sits crisply inside the edge.
+    // Layer 4: Delicate inner rim + subtle top edge highlight for dark/light Finder separation
     let innerBorderPath = squircle.copy(strokingWithWidth: 3.0, lineCap: .round, lineJoin: .round, miterLimit: 4)
     ctx.saveGState()
     ctx.addPath(innerBorderPath)
     ctx.clip()
     let borderColors = [
-        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.30])!, // top highlight
-        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.12])!, // upper-mid
-        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.07])!, // lower-mid
-        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.05])!, // bottom rim
+        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.26])!, // top highlight
+        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.11])!, // upper-mid
+        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.06])!, // lower-mid
+        CGColor(colorSpace: srgbSpace, components: [1.0, 1.0, 1.0, 0.04])!, // bottom rim
     ] as CFArray
     let borderLocations: [CGFloat] = [0.0, 0.18, 0.65, 1.0]
     if let borderGradient = CGGradient(colorsSpace: srgbSpace, colors: borderColors, locations: borderLocations) {
@@ -268,7 +355,10 @@ func renderMacOSIcon1024(master: CGImage) -> CGImage {
     return out
 }
 
-let macMaster = renderMacOSIcon1024(master: masterImage)
+let fullBleedMaster = renderFullBleedMaster1024()
+savePNG(fullBleedMaster, to: masterPngOut)
+
+let macMaster = renderMacOSIcon1024()
 let macIconSpecs: [(String, Int)] = [
     ("icon_16x16.png", 16),
     ("icon_16x16@2x.png", 32),
@@ -282,186 +372,28 @@ let macIconSpecs: [(String, Int)] = [
     ("icon_512x512@2x.png", 1024),
 ]
 
+var preview512Image: CGImage? = nil
 for (filename, px) in macIconSpecs {
     let img = (px == 1024) ? macMaster : resizeImage(macMaster, size: px)
     savePNG(img, to: "\(iconsetDir)/\(filename)")
+    if px == 512 && preview512Image == nil {
+        preview512Image = img
+    }
 }
 
-// ============================================================================
-// 2. Android Adaptive Icon Foreground (108dp canvas, 72dp visible, 66dp safe zone)
-//    & Legacy Mipmap Icons (ic_launcher.png & ic_launcher_round.png)
-// ============================================================================
-/// Renders a 432x432 (xxxhdpi = 4x 108dp) adaptive icon foreground PNG with transparent outer
-/// area so it blends seamlessly over #0F172A without any visible square edge, while keeping
-/// the microphone and wave arcs well inside the 66dp/72dp safe zone.
-func renderAndroidAdaptiveForeground432(master: CGImage) -> CGImage {
-    let size = 432
-    let fSize = CGFloat(size)
-
-    // Draw scaled master artwork centered optically on the 432x432 canvas.
-    // Subject in 1024x1024 spans max radius 76% of half-width.
-    // Scaling master to 74% of 432 (= 319.7px, ~80dp) puts max subject radius at:
-    //   0.76 * (80 / 2) = 30.4dp (comfortably inside the 33dp/66dp safe zone and 36dp/72dp mask!).
-    let drawSize = fSize * 0.74
-    let originX = (fSize - drawSize) / 2.0
-    let originY = (fSize - drawSize) / 2.0
-
-    // First draw into a raw RGBA buffer so we can apply a smooth radial alpha feather outside the subject.
-    var pixels = [UInt8](repeating: 0, count: size * size * 4)
-    guard let rawCtx = CGContext(
-        data: &pixels,
-        width: size,
-        height: size,
-        bitsPerComponent: 8,
-        bytesPerRow: size * 4,
-        space: srgbSpace,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else {
-        fputs("ERROR: Failed to create adaptive foreground buffer\n", stderr)
-        exit(1)
-    }
-    rawCtx.interpolationQuality = .high
-    rawCtx.draw(master, in: CGRect(x: originX, y: originY, width: drawSize, height: drawSize))
-
-    // Apply smooth radial alpha falloff from innerRadius (31.0dp = 124px) to outerRadius (39.5dp = 158px).
-    // Note drawSize/2 = 159.8px, so alpha hits 0 smoothly before reaching the square boundary of drawRect!
-    let center = Double(size) / 2.0
-    let innerR = 124.0 // 31.0dp: entire mic + wave arcs stay 100% opaque
-    let outerR = 158.0 // 39.5dp: fades smoothly to transparent before the 40dp box edge
-
-    for y in 0..<size {
-        for x in 0..<size {
-            let dx = (Double(x) + 0.5) - center
-            let dy = (Double(y) + 0.5) - center
-            let dist = hypot(dx, dy)
-            if dist <= innerR {
-                continue
-            }
-            let idx = (y * size + x) * 4
-            if dist >= outerR {
-                pixels[idx] = 0
-                pixels[idx + 1] = 0
-                pixels[idx + 2] = 0
-                pixels[idx + 3] = 0
-            } else {
-                // Smoothstep falloff: 1 at innerR -> 0 at outerR
-                let t = (dist - innerR) / (outerR - innerR)
-                let factor = 1.0 - (t * t * (3.0 - 2.0 * t))
-                // Premultiplied RGBA: scale all 4 channels by factor
-                pixels[idx] = UInt8(max(0, min(255, Int((Double(pixels[idx]) * factor).rounded()))))
-                pixels[idx + 1] = UInt8(max(0, min(255, Int((Double(pixels[idx + 1]) * factor).rounded()))))
-                pixels[idx + 2] = UInt8(max(0, min(255, Int((Double(pixels[idx + 2]) * factor).rounded()))))
-                pixels[idx + 3] = UInt8(max(0, min(255, Int((Double(pixels[idx + 3]) * factor).rounded()))))
-            }
-        }
-    }
-
-    guard let out = rawCtx.makeImage() else {
-        fputs("ERROR: Failed to finalize adaptive foreground image\n", stderr)
-        exit(1)
-    }
-    return out
+if !preview512Out.isEmpty, let previewImg = preview512Image {
+    savePNG(previewImg, to: preview512Out)
 }
 
-/// Renders legacy rounded-square ic_launcher master at 512x512 (transparent canvas with subtle shadow).
-func renderAndroidLegacySquare512(master: CGImage) -> CGImage {
-    let canvas: CGFloat = 512
-    let plate: CGFloat = 464
-    let inset: CGFloat = (canvas - plate) / 2.0 // 24px
-    let plateRect = CGRect(x: inset, y: inset, width: plate, height: plate)
-    let squircle = continuousSquirclePath(in: plateRect, cornerRadius: 96)
-
-    let ctx = makeContext(width: 512, height: 512)
-
-    // Subtle elevation shadow
-    ctx.saveGState()
-    ctx.setShadow(
-        offset: CGSize(width: 0, height: -5),
-        blur: 10,
-        color: CGColor(colorSpace: srgbSpace, components: [0, 0, 0, 0.28])!
-    )
-    ctx.addPath(squircle)
-    ctx.setFillColor(CGColor(colorSpace: srgbSpace, components: [0.059, 0.090, 0.165, 1.0])!)
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    // Clipped artwork
-    ctx.saveGState()
-    ctx.addPath(squircle)
-    ctx.clip()
-    ctx.draw(master, in: plateRect)
-    ctx.restoreGState()
-
-    guard let out = ctx.makeImage() else {
-        fputs("ERROR: Failed to create Android legacy square icon\n", stderr)
-        exit(1)
-    }
-    return out
-}
-
-/// Renders legacy circular ic_launcher_round master at 512x512 (transparent canvas with subtle shadow).
-func renderAndroidLegacyRound512(master: CGImage) -> CGImage {
-    let canvas: CGFloat = 512
-    let diameter: CGFloat = 468
-    let inset: CGFloat = (canvas - diameter) / 2.0 // 22px
-    let circleRect = CGRect(x: inset, y: inset, width: diameter, height: diameter)
-    let circlePath = CGPath(ellipseIn: circleRect, transform: nil)
-
-    let ctx = makeContext(width: 512, height: 512)
-
-    // Subtle elevation shadow
-    ctx.saveGState()
-    ctx.setShadow(
-        offset: CGSize(width: 0, height: -5),
-        blur: 10,
-        color: CGColor(colorSpace: srgbSpace, components: [0, 0, 0, 0.28])!
-    )
-    ctx.addPath(circlePath)
-    ctx.setFillColor(CGColor(colorSpace: srgbSpace, components: [0.059, 0.090, 0.165, 1.0])!)
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    // Clipped dark navy base + artwork slightly inset so mic & wave arcs sit comfortably inside circle
-    ctx.saveGState()
-    ctx.addPath(circlePath)
-    ctx.clip()
-    ctx.setFillColor(CGColor(colorSpace: srgbSpace, components: [0.059, 0.090, 0.165, 1.0])!)
-    ctx.fill(circleRect)
-    ctx.draw(master, in: circleRect)
-    ctx.restoreGState()
-
-    guard let out = ctx.makeImage() else {
-        fputs("ERROR: Failed to create Android legacy round icon\n", stderr)
-        exit(1)
-    }
-    return out
-}
-
-let androidFg432 = renderAndroidAdaptiveForeground432(master: masterImage)
-let androidSquare512 = renderAndroidLegacySquare512(master: masterImage)
-let androidRound512 = renderAndroidLegacyRound512(master: masterImage)
-
-let androidBuckets: [(dir: String, legacyPx: Int, adaptivePx: Int)] = [
-    ("mipmap-mdpi", 48, 108),
-    ("mipmap-hdpi", 72, 162),
-    ("mipmap-xhdpi", 96, 216),
-    ("mipmap-xxhdpi", 144, 324),
-    ("mipmap-xxxhdpi", 192, 432),
-]
-
-for bucket in androidBuckets {
-    let dir = "\(androidResDir)/\(bucket.dir)"
-    savePNG(resizeImage(androidSquare512, size: bucket.legacyPx), to: "\(dir)/ic_launcher.png")
-    savePNG(resizeImage(androidRound512, size: bucket.legacyPx), to: "\(dir)/ic_launcher_round.png")
-    let fgImg = (bucket.adaptivePx == 432) ? androidFg432 : resizeImage(androidFg432, size: bucket.adaptivePx)
-    savePNG(fgImg, to: "\(dir)/ic_launcher_foreground.png")
-}
-
-print("Generated macOS iconset PNGs and Android mipmap assets.")
+print("Generated 1024x1024 vector master PNG and 10 macOS iconset PNGs.")
 SWIFT
 
 echo "==> Packaging macOS AppIcon.icns via iconutil..."
 iconutil -c icns "$ICONSET_DIR" -o "$MACOS_ICNS_OUT"
-ls -lh "$MACOS_ICNS_OUT"
-file "$MACOS_ICNS_OUT"
+ls -lh "$MASTER_PNG_OUT" "$MACOS_ICNS_OUT"
+file "$MASTER_PNG_OUT" "$MACOS_ICNS_OUT"
+if [[ -n "$PREVIEW_512_OUT" ]]; then
+    ls -lh "$PREVIEW_512_OUT"
+    file "$PREVIEW_512_OUT"
+fi
 echo "==> Icon generation complete."

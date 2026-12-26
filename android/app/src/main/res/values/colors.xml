@@ -22,5 +22,6 @@
     <color name="meter_peak">#0F172A</color>
     <color name="meter_muted">#94A3B8</color>
 
-    <color name="launcher_bg">#0F172A</color>
+    <color name="launcher_bg">#111827</color>
+    <color name="launcher_accent">#3B82F6</color>
 </resources>
