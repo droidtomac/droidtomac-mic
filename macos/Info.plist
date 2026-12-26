@@ -8,6 +8,8 @@
     <string>DroidMic</string>
     <key>CFBundleExecutable</key>
     <string>DroidMic</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.droidmic.macos</string>
     <key>CFBundleInfoDictionaryVersion</key>
