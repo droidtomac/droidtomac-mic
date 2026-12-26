@@ -45,11 +45,10 @@
 
     <string name="notification_channel_name">DroidMic Live Microphone</string>
     <string name="notification_channel_desc">Shows live microphone status while connected to your Mac</string>
-    <string name="notification_title_streaming">DroidMic · On Air</string>
-    <string name="notification_title_muted">DroidMic · Muted</string>
-    <string name="notification_title_connecting">DroidMic · Connecting</string>
-    <string name="notification_text_target">Sending microphone audio to %1$s</string>
-    <string name="notification_text_muted">Microphone muted (%1$s)</string>
+    <string name="notification_title_connecting">Connecting</string>
+    <string name="notification_text_streaming">Streaming microphone</string>
+    <string name="notification_text_muted">Microphone muted</string>
+    <string name="notification_text_connecting">Connecting to Mac…</string>
     <string name="notification_short_live">LIVE</string>
     <string name="notification_short_muted">MUTED</string>
     <string name="notification_short_connecting">SYNC</string>

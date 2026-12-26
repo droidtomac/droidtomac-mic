@@ -116,7 +116,7 @@ struct MenuBarPopoverView: View {
             .frame(height: 1)
     }
 
-    // MARK: - Top Editorial Header (Fixed Heights & Reserved Timer Slot)
+    // MARK: - Top Editorial Header (Generous Unclipped Live Dot & Fixed Slot)
 
     private var headerSection: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -141,18 +141,30 @@ struct MenuBarPopoverView: View {
             HStack(spacing: 6) {
                 HStack(spacing: 5) {
                     ZStack {
-                        Circle()
-                            .fill(liveRed.opacity(bridge.isConnected && !bridge.isMuted ? 0.30 : 0.0))
-                            .frame(width: 12, height: 12)
+                        if bridge.isConnected && !bridge.isMuted {
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [liveRed.opacity(0.45), liveRed.opacity(0.0)],
+                                        center: .center,
+                                        startRadius: 2,
+                                        endRadius: 8
+                                    )
+                                )
+                                .frame(width: 16, height: 16)
+                        }
                         Circle()
                             .fill(bridge.isMuted ? inkSecondary : liveRed)
-                            .frame(width: 6, height: 6)
+                            .frame(width: 7, height: 7)
                     }
+                    .frame(width: 16, height: 16)
+
                     Text(bridge.formattedSessionDuration)
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .foregroundStyle(bridge.isMuted ? inkSecondary : inkPrimary)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .frame(width: 56, height: 26, alignment: .trailing)
+                .frame(minWidth: 68, minHeight: 26, alignment: .trailing)
                 .opacity(bridge.isConnected ? 1 : 0)
                 .accessibilityHidden(!bridge.isConnected)
 
@@ -162,19 +174,18 @@ struct MenuBarPopoverView: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(isDetailsExpanded ? inkPrimary : inkSecondary)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 28, height: 28)
                         .background(
                             isDetailsExpanded ? elevatedSurface : Color.clear,
                             in: Circle()
                         )
-                        .contentShape(Circle())
                 }
                 .buttonStyle(ObsidianPressButtonStyle(hoverShape: .circle))
                 .help(l10n.string("action.details"))
                 .accessibilityLabel(l10n.string("action.details"))
             }
         }
-        .frame(height: 43, alignment: .top)
+        .frame(height: 44, alignment: .top)
     }
 
     // MARK: - Inline Safety Banners (Zero Card Boxes)
@@ -217,14 +228,14 @@ struct MenuBarPopoverView: View {
                     Text(copiedBrewCommand ? l10n.string("common.copied") : l10n.string("common.copy"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(inkPrimary)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
-                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(6)))
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button {
                     bridge.retryBlackHoleAndStart()
                 } label: {
@@ -235,12 +246,14 @@ struct MenuBarPopoverView: View {
                         .padding(.vertical, 5)
                         .background(inkPrimary, in: Capsule())
                 }
-                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
 
                 if let url = URL(string: "https://existential.audio/blackhole/") {
                     Link(l10n.string("blackhole.download"), destination: url)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
                 }
             }
         }
@@ -263,11 +276,11 @@ struct MenuBarPopoverView: View {
                     Text(l10n.string("common.retry"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(inkOnLight)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
                         .background(inkPrimary, in: Capsule())
                 }
-                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
             }
             Spacer(minLength: 0)
         }
@@ -291,8 +304,11 @@ struct MenuBarPopoverView: View {
                         Text(l10n.format("output.switch_to_fmt", bh.name))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(warningAmber)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
                     }
-                    .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
+                    .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(6)))
+                    .padding(.leading, -7)
                 }
             }
             Spacer(minLength: 0)
@@ -303,8 +319,8 @@ struct MenuBarPopoverView: View {
 
     private var volumeAndMuteSection: some View {
         HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 6) {
                     Text(l10n.string("audio.volume"))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(inkSecondary)
@@ -318,8 +334,8 @@ struct MenuBarPopoverView: View {
                         Text(l10n.string("audio.volume_reset"))
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(inkTertiary)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
                     }
                     .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
                     .opacity(isGainModified ? 1 : 0)
@@ -329,7 +345,7 @@ struct MenuBarPopoverView: View {
                     Text(volumePercentText)
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(inkPrimary)
-                        .frame(width: 36, alignment: .trailing)
+                        .frame(width: 38, alignment: .trailing)
                 }
 
                 MonochromeVolumeSlider(
@@ -354,16 +370,16 @@ struct MenuBarPopoverView: View {
                         in: Circle()
                     )
             }
-            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .circle))
             .help(bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"))
             .accessibilityLabel(bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"))
         }
     }
 
-    // MARK: - Clean Footer Row (Anchored Above Details Drawer)
+    // MARK: - Clean Footer Row (Anchored Above Details Drawer, Unclipped Hover Pills)
 
     private var footerSection: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button {
                 openMacSoundSettings()
             } label: {
@@ -372,13 +388,14 @@ struct MenuBarPopoverView: View {
                         .font(.system(size: 11.5, weight: .medium))
                     Text(l10n.string("action.open_sound_settings"))
                         .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
                 }
                 .foregroundStyle(inkPrimary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
             }
-            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
-            .padding(.leading, -6)
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(7)))
+            .padding(.leading, -8)
 
             Spacer(minLength: 4)
 
@@ -387,11 +404,12 @@ struct MenuBarPopoverView: View {
             } label: {
                 Text(l10n.string("action.details"))
                     .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
                     .foregroundStyle(isDetailsExpanded ? inkPrimary : inkSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
             }
-            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(7)))
 
             Text("·")
                 .font(.system(size: 12))
@@ -402,12 +420,13 @@ struct MenuBarPopoverView: View {
             } label: {
                 Text(l10n.string("action.quit"))
                     .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
                     .foregroundStyle(inkSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
             }
-            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
-            .padding(.trailing, -6)
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(7)))
+            .padding(.trailing, -8)
             .keyboardShortcut("q", modifiers: .command)
         }
     }
@@ -433,10 +452,10 @@ struct MenuBarPopoverView: View {
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(inkSecondary)
                             .rotationEffect(.degrees(refreshSpinDegrees))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Circle())
+                            .frame(width: 26, height: 26)
                     }
                     .buttonStyle(ObsidianPressButtonStyle(hoverShape: .circle))
+                    .padding(.trailing, -5)
                     .help(l10n.string("output.refresh_help"))
                     .accessibilityLabel(l10n.string("output.refresh_help"))
                 }
@@ -479,14 +498,14 @@ struct MenuBarPopoverView: View {
                             Text(l10n.displayName(for: option))
                                 .font(.system(size: 11, weight: selected ? .semibold : .medium))
                                 .foregroundStyle(selected ? inkOnLight : inkSecondary)
-                                .padding(.horizontal, 8)
+                                .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
                                 .background(
                                     selected ? inkPrimary : elevatedSurface,
                                     in: Capsule()
                                 )
                         }
-                        .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
+                        .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
                     }
                 }
             }
@@ -531,10 +550,11 @@ struct MenuBarPopoverView: View {
                                     .font(.system(size: 11, weight: .medium))
                             }
                             .foregroundStyle(copiedEndpoint ? inkPrimary : inkSecondary)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                         }
-                        .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+                        .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(6)))
+                        .padding(.trailing, -7)
                         .help(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
                         .accessibilityLabel(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
                     }
@@ -564,7 +584,7 @@ struct MenuBarPopoverView: View {
                         in: Capsule()
                     )
                 }
-                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
             }
 
             // Telemetry
@@ -645,9 +665,9 @@ struct MenuBarPopoverView: View {
 
 private struct ObsidianPressButtonStyle: ButtonStyle {
     enum HoverShape {
-        case none
         case circle
         case capsule
+        case roundedRect(CGFloat)
     }
 
     let hoverShape: HoverShape
@@ -665,6 +685,7 @@ private struct ObsidianPressButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .background(hoverBackground)
+                .contentShape(hitShape)
                 .opacity(configuration.isPressed ? 0.80 : 1.0)
                 .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -674,16 +695,33 @@ private struct ObsidianPressButtonStyle: ButtonStyle {
                 }
         }
 
+        private var tintColor: Color {
+            if configuration.isPressed {
+                return Color.white.opacity(0.11)
+            }
+            return isHovering ? Color.white.opacity(0.07) : Color.clear
+        }
+
         @ViewBuilder
         private var hoverBackground: some View {
-            let tint = isHovering ? Color.white.opacity(0.07) : Color.clear
             switch hoverShape {
-            case .none:
-                Color.clear
             case .circle:
-                Circle().fill(tint)
+                Circle().fill(tintColor)
             case .capsule:
-                Capsule().fill(tint)
+                Capsule().fill(tintColor)
+            case .roundedRect(let radius):
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(tintColor)
+            }
+        }
+
+        private var hitShape: AnyShape {
+            switch hoverShape {
+            case .circle:
+                return AnyShape(Circle())
+            case .capsule:
+                return AnyShape(Capsule())
+            case .roundedRect(let radius):
+                return AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             }
         }
     }
@@ -740,6 +778,6 @@ private struct MonochromeVolumeSlider: View {
                 onReset()
             }
         }
-        .frame(height: 18)
+        .frame(height: 22)
     }
 }

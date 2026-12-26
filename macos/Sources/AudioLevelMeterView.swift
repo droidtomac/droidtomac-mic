@@ -65,11 +65,15 @@ struct AudioLevelMeterView: View {
         Canvas { context, size in
             let w = max(size.width, 1)
             let h = max(size.height, 1)
-            let slotWidth = w / CGFloat(Self.barCount)
+            // Safe horizontal & vertical inset so outer bars and peak tips never clip canvas bounds.
+            let horizontalInset: CGFloat = 2.0
+            let verticalInset: CGFloat = 3.0
+            let usableWidth = max(w - horizontalInset * 2.0, 1)
+            let slotWidth = usableWidth / CGFloat(Self.barCount)
             let barWidth = min(max(slotWidth * 0.44, 3.0), 5.0)
             let radius = barWidth * 0.5
             let minBarHeight: CGFloat = 4.0
-            let maxBarHeight = max(h - 2.0, minBarHeight)
+            let maxBarHeight = max(h - verticalInset * 2.0, minBarHeight)
             let centerY = h * 0.5
 
             let activeLive = isConnected && !isMuted
@@ -101,7 +105,7 @@ struct AudioLevelMeterView: View {
                 }
 
                 let barHeight = minBarHeight + (maxBarHeight - minBarHeight) * CGFloat(normalized)
-                let centerX = (CGFloat(i) + 0.5) * slotWidth
+                let centerX = horizontalInset + (CGFloat(i) + 0.5) * slotWidth
                 let rect = CGRect(
                     x: centerX - radius,
                     y: centerY - barHeight * 0.5,
@@ -113,8 +117,8 @@ struct AudioLevelMeterView: View {
                 if activeLive {
                     let shading = GraphicsContext.Shading.linearGradient(
                         Self.barGradients[i],
-                        startPoint: CGPoint(x: centerX, y: 0),
-                        endPoint: CGPoint(x: centerX, y: h)
+                        startPoint: CGPoint(x: centerX, y: verticalInset),
+                        endPoint: CGPoint(x: centerX, y: h - verticalInset)
                     )
                     context.fill(path, with: shading)
                 } else {
@@ -122,7 +126,7 @@ struct AudioLevelMeterView: View {
                 }
             }
         }
-        .frame(height: 42)
+        .frame(height: 44)
         .accessibilityLabel("Audio Equalizer")
     }
 

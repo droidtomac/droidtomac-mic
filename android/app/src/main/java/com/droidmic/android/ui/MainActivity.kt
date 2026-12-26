@@ -117,7 +117,13 @@ class MainActivity : AppCompatActivity() {
         macAdapter.setSelectedEndpoint(currentHost, currentPort)
 
         binding.statusDot.background = statusDotDrawable
-        statusGlowDrawable.setColor(ContextCompat.getColor(this, R.color.status_live_glow))
+        val glowCenterColor = ContextCompat.getColor(this, R.color.status_live_glow)
+        statusGlowDrawable.apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = resources.displayMetrics.density * 9f
+            colors = intArrayOf(glowCenterColor, Color.TRANSPARENT)
+        }
         binding.statusDotGlow.background = statusGlowDrawable
 
         setupButtons()

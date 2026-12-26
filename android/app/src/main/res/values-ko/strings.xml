@@ -45,12 +45,11 @@
 
     <string name="notification_channel_name">DroidMic 실시간 마이크</string>
     <string name="notification_channel_desc">Mac과 연결된 동안 실시간 마이크 상태를 표시합니다</string>
-    <string name="notification_title_streaming">DroidMic · 전송 중</string>
-    <string name="notification_title_muted">DroidMic · 음소거</string>
-    <string name="notification_title_connecting">DroidMic · 연결 중</string>
-    <string name="notification_text_target">%1$s에 마이크 소리를 보내는 중</string>
-    <string name="notification_text_muted">마이크 음소거됨 (%1$s)</string>
-    <string name="notification_short_live">송신 중</string>
+    <string name="notification_title_connecting">마이크 연결 중</string>
+    <string name="notification_text_streaming">실시간 마이크 수음 중</string>
+    <string name="notification_text_muted">마이크 음소거됨</string>
+    <string name="notification_text_connecting">Mac에 연결하는 중…</string>
+    <string name="notification_short_live">LIVE</string>
     <string name="notification_short_muted">음소거</string>
     <string name="notification_short_connecting">연결 중</string>
 

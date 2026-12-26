@@ -145,4 +145,40 @@ class LiveUpdateNotificationTest {
             }
         }
     }
+
+    @Test
+    fun formatsCleanNotificationTitleWithoutDuplicateAppNameOrEndpointClutter() {
+        assertEquals(
+            "sungbin의 MacBook Pro",
+            LiveUpdateNotificationPolicy.formatCleanNotificationTitle(
+                targetLabel = "sungbin의 MacBook Pro",
+                targetHost = "192.168.45.106",
+                fallbackTitle = "마이크 연결 중",
+            ),
+        )
+        assertEquals(
+            "sungbin의 MacBook Pro",
+            LiveUpdateNotificationPolicy.formatCleanNotificationTitle(
+                targetLabel = "sungbin의 MacBook Pro (192.168.45.106:52368)",
+                targetHost = "192.168.45.106",
+                fallbackTitle = "마이크 연결 중",
+            ),
+        )
+        assertEquals(
+            "192.168.45.106",
+            LiveUpdateNotificationPolicy.formatCleanNotificationTitle(
+                targetLabel = "",
+                targetHost = "192.168.45.106",
+                fallbackTitle = "마이크 연결 중",
+            ),
+        )
+        assertEquals(
+            "Connecting",
+            LiveUpdateNotificationPolicy.formatCleanNotificationTitle(
+                targetLabel = "",
+                targetHost = "",
+                fallbackTitle = "Connecting",
+            ),
+        )
+    }
 }

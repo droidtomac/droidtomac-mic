@@ -180,11 +180,14 @@ class LevelMeterView @JvmOverloads constructor(
         val attackFactor = (1f - kotlin.math.exp((-26f * dtSec).toDouble()).toFloat()).coerceIn(0.15f, 0.65f)
         val releaseFactor = (1f - kotlin.math.exp((-10f * dtSec).toDouble()).toFloat()).coerceIn(0.08f, 0.35f)
 
-        val totalSlotWidth = w / BAR_COUNT.toFloat()
+        val horizontalInset = density * 4f
+        val verticalInset = density * 4f
+        val usableWidth = (w - horizontalInset * 2f).coerceAtLeast(1f)
+        val totalSlotWidth = usableWidth / BAR_COUNT.toFloat()
         val barWidth = (totalSlotWidth * 0.44f).coerceIn(density * 3f, maxBarWidthPx)
         val radius = barWidth * 0.5f
         val centerY = h * 0.5f
-        val maxBarHeight = (h - density * 4f).coerceAtLeast(minPillHeightPx)
+        val maxBarHeight = (h - verticalInset * 2f).coerceAtLeast(minPillHeightPx)
 
         var needsNextFrame = activeLive
 
@@ -222,7 +225,7 @@ class LevelMeterView @JvmOverloads constructor(
 
             val barHeight = minPillHeightPx + (maxBarHeight - minPillHeightPx) * next
             val halfHeight = barHeight * 0.5f
-            val centerX = (i + 0.5f) * totalSlotWidth
+            val centerX = horizontalInset + (i + 0.5f) * totalSlotWidth
             val left = centerX - radius
             val right = centerX + radius
 

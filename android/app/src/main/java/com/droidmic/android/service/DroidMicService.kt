@@ -98,6 +98,31 @@ object LiveUpdateNotificationPolicy {
         LiveUpdateChipKind.MUTED -> mutedText
         LiveUpdateChipKind.STREAMING -> streamingText
     }
+
+    /**
+     * Format a clean, editorial notification title without duplicating the app name
+     * or appending noisy `(IP:port)` suffixes when a friendly Mac display name exists.
+     */
+    fun formatCleanNotificationTitle(
+        targetLabel: String,
+        targetHost: String,
+        fallbackTitle: String,
+    ): String {
+        val cleanedLabel = stripEndpointSuffix(targetLabel.trim())
+        if (cleanedLabel.isNotEmpty()) return cleanedLabel
+        val cleanedHost = targetHost.trim().substringBefore(':')
+        if (cleanedHost.isNotEmpty()) return cleanedHost
+        return fallbackTitle
+    }
+
+    private fun stripEndpointSuffix(raw: String): String {
+        if (!raw.endsWith(")")) return raw
+        val openIdx = raw.lastIndexOf(" (")
+        if (openIdx <= 0) return raw
+        val inside = raw.substring(openIdx + 2, raw.length - 1).trim()
+        val looksLikeHostPort = inside.contains(':') && inside.none { it.isWhitespace() }
+        return if (looksLikeHostPort) raw.substring(0, openIdx).trim() else raw
+    }
 }
 
 /**
@@ -150,7 +175,8 @@ class DroidMicService : Service() {
     private var captureThread: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
-    private var currentTargetDisplay: String = ""
+    private var currentTargetLabel: String = ""
+    private var currentTargetHost: String = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -181,7 +207,8 @@ class DroidMicService : Service() {
                 if (NotificationPersistencePolicy.shouldRepostOnDismiss(snapshot, stoppingFlag.get())) {
                     updateNotification(
                         connectionState = snapshot.connectionState,
-                        targetDisplay = currentTargetDisplay.ifBlank { snapshot.displayTarget },
+                        targetLabel = currentTargetLabel.ifBlank { snapshot.targetLabel },
+                        targetHost = currentTargetHost.ifBlank { snapshot.targetHost },
                         isMuted = mutedFlag.get(),
                     )
                 }
@@ -192,7 +219,8 @@ class DroidMicService : Service() {
                     ensureNotificationChannel()
                     repostForegroundNotification(
                         connectionState = snapshot.connectionState,
-                        targetDisplay = currentTargetDisplay.ifBlank { snapshot.displayTarget },
+                        targetLabel = currentTargetLabel.ifBlank { snapshot.targetLabel },
+                        targetHost = currentTargetHost.ifBlank { snapshot.targetHost },
                         isMuted = mutedFlag.get(),
                     )
                 } else {
@@ -237,8 +265,8 @@ class DroidMicService : Service() {
 
         stoppingFlag.set(false)
         ensureNotificationChannel()
-        val targetDisplay = label.ifBlank { "$host:$port" }
-        currentTargetDisplay = targetDisplay
+        currentTargetLabel = label
+        currentTargetHost = host
         mutedFlag.set(false)
         val startedAtMs = chronometerTracker.startNewSession(System.currentTimeMillis())
         DroidMicStateRepository.setConnecting(
@@ -252,14 +280,15 @@ class DroidMicService : Service() {
         // Promote to foreground immediately on main thread before background connect starts.
         val initialNotification = buildNotification(
             connectionState = ConnectionState.CONNECTING,
-            targetDisplay = targetDisplay,
+            targetLabel = label,
+            targetHost = host,
             isMuted = false,
         )
         startForegroundWithMicType(initialNotification)
         logLiveUpdateEligibility(initialNotification)
 
         controlExecutor.execute {
-            startStreamingInternal(host, port, label, targetDisplay)
+            startStreamingInternal(host, port, label)
         }
     }
 
@@ -267,7 +296,6 @@ class DroidMicService : Service() {
         host: String,
         port: Int,
         label: String,
-        targetDisplay: String,
     ) {
         stopStreamingInternal(error = null, preserveState = true)
 
@@ -357,7 +385,8 @@ class DroidMicService : Service() {
         DroidMicStateRepository.setConnected(host, port, label, muted = mutedFlag.get())
         updateNotification(
             connectionState = ConnectionState.CONNECTED,
-            targetDisplay = targetDisplay,
+            targetLabel = label,
+            targetHost = host,
             isMuted = mutedFlag.get(),
         )
         thread.start()
@@ -373,7 +402,8 @@ class DroidMicService : Service() {
         if (snapshot.isStreamingOrConnecting) {
             updateNotification(
                 connectionState = snapshot.connectionState,
-                targetDisplay = currentTargetDisplay.ifBlank { snapshot.displayTarget },
+                targetLabel = currentTargetLabel.ifBlank { snapshot.targetLabel },
+                targetHost = currentTargetHost.ifBlank { snapshot.targetHost },
                 isMuted = muted,
             )
         }
@@ -485,22 +515,24 @@ class DroidMicService : Service() {
 
     private fun updateNotification(
         connectionState: ConnectionState,
-        targetDisplay: String,
+        targetLabel: String,
+        targetHost: String,
         isMuted: Boolean,
     ) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.notify(
             NOTIFICATION_ID,
-            buildNotification(connectionState, targetDisplay, isMuted),
+            buildNotification(connectionState, targetLabel, targetHost, isMuted),
         )
     }
 
     private fun repostForegroundNotification(
         connectionState: ConnectionState,
-        targetDisplay: String,
+        targetLabel: String,
+        targetHost: String,
         isMuted: Boolean,
     ) {
-        val notification = buildNotification(connectionState, targetDisplay, isMuted)
+        val notification = buildNotification(connectionState, targetLabel, targetHost, isMuted)
         try {
             startForegroundWithMicType(notification)
         } catch (_: RuntimeException) {
@@ -511,7 +543,8 @@ class DroidMicService : Service() {
 
     private fun buildNotification(
         connectionState: ConnectionState,
-        targetDisplay: String,
+        targetLabel: String,
+        targetHost: String,
         isMuted: Boolean,
     ): Notification {
         val localized = AppLanguageManager.localizedContext(this)
@@ -545,16 +578,21 @@ class DroidMicService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val title = when {
+        val title = LiveUpdateNotificationPolicy.formatCleanNotificationTitle(
+            targetLabel = targetLabel,
+            targetHost = targetHost,
+            fallbackTitle = localized.getString(R.string.notification_title_connecting),
+        )
+        val text = when {
             connectionState == ConnectionState.CONNECTING ->
-                localized.getString(R.string.notification_title_connecting)
-            isMuted -> localized.getString(R.string.notification_title_muted)
-            else -> localized.getString(R.string.notification_title_streaming)
+                localized.getString(R.string.notification_text_connecting)
+            isMuted -> localized.getString(R.string.notification_text_muted)
+            else -> localized.getString(R.string.notification_text_streaming)
         }
-        val text = if (isMuted) {
-            localized.getString(R.string.notification_text_muted, targetDisplay)
-        } else {
-            localized.getString(R.string.notification_text_target, targetDisplay)
+        val accentColorRes = when {
+            connectionState == ConnectionState.CONNECTING -> R.color.ink_tertiary
+            isMuted -> R.color.ink_tertiary
+            else -> R.color.status_live
         }
         val muteLabel = if (isMuted) {
             localized.getString(R.string.action_unmute)
@@ -571,8 +609,11 @@ class DroidMicService : Service() {
         )
         val startedAtMs = chronometerTracker.currentOrStart(System.currentTimeMillis())
 
+        // Plain setColor() safely tints small icon badge & actions without calling
+        // setColorized(true), which would disqualify Android 16+ Live Updates promotion.
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+            .setColor(ContextCompat.getColor(this, accentColorRes))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
