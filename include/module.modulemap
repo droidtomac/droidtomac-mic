@@ -1,0 +1,4 @@
+module DroidMicCore {
+    header "droidmic_macos.h"
+    export *
+}

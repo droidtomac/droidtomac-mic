@@ -1,0 +1,10 @@
+[package]
+name = "droidmic-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+droidmic-protocol = { path = "../droidmic-protocol" }
+rtrb.workspace = true
+thiserror.workspace = true
