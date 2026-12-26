@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="meter_peak">#F8FAFC</color>
+    <color name="mac_card_selected_bg">#1F2563EB</color>
+    <color name="mac_badge_selected_bg">#3B2563EB</color>
+    <color name="mac_badge_selected_text">#93C5FD</color>
 </resources>

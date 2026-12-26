@@ -11,9 +11,9 @@ class EndpointPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): SavedEndpoint {
-        val host = prefs.getString(KEY_HOST, "") ?: ""
-        val port = prefs.getString(KEY_PORT, DEFAULT_PORT) ?: DEFAULT_PORT
-        return SavedEndpoint(host = host, port = port)
+        val host = prefs.getString(KEY_HOST, "")
+        val port = prefs.getString(KEY_PORT, DEFAULT_PORT)
+        return normalizeLoadedEndpoint(host, port)
     }
 
     fun save(host: String, port: String) {
@@ -27,6 +27,16 @@ class EndpointPreferences(context: Context) {
         private const val PREFS_NAME = "droidmic_endpoint_prefs"
         private const val KEY_HOST = "manual_host"
         private const val KEY_PORT = "manual_port"
-        const val DEFAULT_PORT = "48000"
+        const val DEFAULT_PORT = ""
+        private const val LEGACY_DEFAULT_PORT = "48000"
+
+        internal fun normalizeLoadedEndpoint(rawHost: String?, rawPort: String?): SavedEndpoint {
+            val host = rawHost?.trim().orEmpty()
+            val port = rawPort?.trim().orEmpty()
+            // Avoid showing the old 48000 placeholder (easily confused with 48 kHz sample rate)
+            // when no host has been saved yet.
+            val normalizedPort = if (host.isEmpty() && port == LEGACY_DEFAULT_PORT) "" else port
+            return SavedEndpoint(host = host, port = normalizedPort)
+        }
     }
 }

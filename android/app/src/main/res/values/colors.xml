@@ -5,6 +5,10 @@
     <color name="brand_primary_container">#DBEAFE</color>
     <color name="brand_on_primary_container">#1E3A8A</color>
 
+    <color name="mac_card_selected_bg">#EFF6FF</color>
+    <color name="mac_badge_selected_bg">#DBEAFE</color>
+    <color name="mac_badge_selected_text">#1E3A8A</color>
+
     <color name="status_connected">#16A34A</color>
     <color name="status_connecting">#D97706</color>
     <color name="status_disconnected">#64748B</color>

@@ -348,7 +348,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="10dp"
                         android:layout_weight="1"
-                        android:hint="@string/hint_port">
+                        android:hint="@string/hint_port"
+                        app:placeholderText="@string/placeholder_port">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/editPort"

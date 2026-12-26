@@ -123,3 +123,104 @@ object EndpointValidator {
         return db.coerceIn(-60f, 0f)
     }
 }
+
+data class ResolvedConnectTarget(
+    val host: String,
+    val port: Int,
+    val label: String,
+    val autoSelectedMac: DiscoveredMac? = null,
+)
+
+/**
+ * Pure selection and fallback resolution logic connecting mDNS-discovered Macs
+ * with the manual host/port fields.
+ */
+object MacEndpointResolver {
+
+    /**
+     * Decide whether an updated mDNS discovery list should auto-select a Mac and
+     * update the target host/port fields:
+     * - If the target host is blank, auto-select the first discovered Mac.
+     * - If the target host already matches a discovered Mac's IP (e.g. the same
+     *   Mac restarted with a new ephemeral UDP port), return that Mac so the port
+     *   and selection state stay up to date.
+     * - Otherwise (the user explicitly entered a different host), return null so
+     *   manual input is never clobbered.
+     */
+    fun resolveAutoSelection(
+        currentHost: String,
+        currentPort: String,
+        discoveredMacs: List<DiscoveredMac>,
+    ): DiscoveredMac? {
+        if (discoveredMacs.isEmpty()) return null
+        val normalizedHost = EndpointValidator.normalizeHost(currentHost)
+        if (normalizedHost.isEmpty()) {
+            return discoveredMacs.first()
+        }
+        val normalizedPort = currentPort.trim()
+        val sameHostMacs = discoveredMacs.filter { it.host.equals(normalizedHost, ignoreCase = true) }
+        if (sameHostMacs.isEmpty()) {
+            return null
+        }
+        return sameHostMacs.firstOrNull { it.port.toString() == normalizedPort }
+            ?: sameHostMacs.first()
+    }
+
+    /**
+     * Resolve the endpoint to stream to when the user taps Connect:
+     * - If the host field is blank and at least one discovered Mac exists, fall
+     *   back to the first discovered Mac immediately.
+     * - If the host field is non-blank and the port is blank, adopt the port of a
+     *   discovered Mac with the same host IP if one exists.
+     * - Otherwise validate the manual host and port strictly.
+     */
+    fun resolveConnectTarget(
+        rawHost: String,
+        rawPort: String,
+        currentLabel: String,
+        discoveredMacs: List<DiscoveredMac>,
+    ): ResolvedConnectTarget? {
+        val normalizedHost = EndpointValidator.normalizeHost(rawHost)
+        if (normalizedHost.isEmpty()) {
+            val fallback = discoveredMacs.firstOrNull() ?: return null
+            return ResolvedConnectTarget(
+                host = fallback.host,
+                port = fallback.port,
+                label = fallback.displayName,
+                autoSelectedMac = fallback,
+            )
+        }
+
+        val trimmedPort = rawPort.trim()
+        if (trimmedPort.isEmpty()) {
+            val matchingMac = discoveredMacs.firstOrNull {
+                it.host.equals(normalizedHost, ignoreCase = true)
+            } ?: return null
+            return ResolvedConnectTarget(
+                host = matchingMac.host,
+                port = matchingMac.port,
+                label = matchingMac.displayName,
+                autoSelectedMac = matchingMac,
+            )
+        }
+
+        val parsedPort = EndpointValidator.parsePort(trimmedPort)
+        if (!EndpointValidator.isValid(normalizedHost, parsedPort)) {
+            return null
+        }
+
+        val resolvedPort = parsedPort!!
+        val label = currentLabel.trim().ifEmpty {
+            discoveredMacs.firstOrNull {
+                it.host.equals(normalizedHost, ignoreCase = true) && it.port == resolvedPort
+            }?.displayName.orEmpty()
+        }
+
+        return ResolvedConnectTarget(
+            host = normalizedHost,
+            port = resolvedPort,
+            label = label,
+            autoSelectedMac = null,
+        )
+    }
+}

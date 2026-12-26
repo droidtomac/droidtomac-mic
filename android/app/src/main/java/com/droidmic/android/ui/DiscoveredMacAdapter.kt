@@ -1,5 +1,6 @@
 package com.droidmic.android.ui
 
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.droidmic.android.R
 import com.droidmic.android.databinding.ItemDiscoveredMacBinding
 import com.droidmic.android.model.DiscoveredMac
+import kotlin.math.roundToInt
 
 class DiscoveredMacAdapter(
     private val onSelectMac: (DiscoveredMac) -> Unit,
@@ -42,19 +44,31 @@ class DiscoveredMacAdapter(
         private val binding: ItemDiscoveredMacBinding,
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        private val defaultCardBg: ColorStateList = binding.cardMacItem.cardBackgroundColor
+
         fun bind(mac: DiscoveredMac) {
+            val context = binding.root.context
+            val density = context.resources.displayMetrics.density
             val isSelected = mac.endpoint == selectedEndpoint
             binding.textMacName.text = mac.displayName
             binding.textMacEndpoint.text = "${mac.endpoint} · ${mac.sampleRate / 1000} kHz"
             binding.textMacSelectedBadge.visibility = if (isSelected) View.VISIBLE else View.GONE
+            binding.root.isSelected = isSelected
 
             val strokeColor = if (isSelected) {
-                ContextCompat.getColor(binding.root.context, R.color.brand_primary)
+                ContextCompat.getColor(context, R.color.brand_primary)
             } else {
-                ContextCompat.getColor(binding.root.context, R.color.meter_track)
+                ContextCompat.getColor(context, R.color.meter_track)
             }
             binding.cardMacItem.strokeColor = strokeColor
-            binding.cardMacItem.strokeWidth = if (isSelected) 3 else 1
+            binding.cardMacItem.strokeWidth = ((if (isSelected) 2f else 1f) * density).roundToInt().coerceAtLeast(1)
+            if (isSelected) {
+                binding.cardMacItem.setCardBackgroundColor(
+                    ContextCompat.getColor(context, R.color.mac_card_selected_bg),
+                )
+            } else {
+                binding.cardMacItem.setCardBackgroundColor(defaultCardBg)
+            }
             binding.root.setOnClickListener { onSelectMac(mac) }
         }
     }

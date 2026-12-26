@@ -16,10 +16,12 @@
     <string name="discovery_scanning">Scanning _droidmic._udp. on Wi-Fi…</string>
     <string name="discovery_empty">No Mac receivers found yet. Ensure DroidMic is running on your Mac on the same Wi-Fi, or enter IP &amp; port below.</string>
     <string name="discovery_refresh">Refresh</string>
+    <string name="mac_selected_badge">✓ Selected</string>
 
     <string name="section_manual_endpoint">Target Mac (Manual Fallback)</string>
     <string name="hint_host">Mac IP Address (e.g. 192.168.1.42)</string>
     <string name="hint_port">UDP Port</string>
+    <string name="placeholder_port">e.g. 50000</string>
 
     <string name="action_connect">Connect</string>
     <string name="action_disconnect">Disconnect</string>

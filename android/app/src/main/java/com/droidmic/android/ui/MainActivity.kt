@@ -23,6 +23,7 @@ import com.droidmic.android.discovery.MdnsMacDiscovery
 import com.droidmic.android.model.ConnectionState
 import com.droidmic.android.model.DiscoveredMac
 import com.droidmic.android.model.EndpointValidator
+import com.droidmic.android.model.MacEndpointResolver
 import com.droidmic.android.model.StreamingSnapshot
 import com.droidmic.android.prefs.EndpointPreferences
 import com.droidmic.android.service.DroidMicService
@@ -175,6 +176,7 @@ class MainActivity : AppCompatActivity() {
                         macAdapter.submitList(macs)
                         binding.textDiscoveryEmpty.visibility =
                             if (macs.isEmpty()) View.VISIBLE else View.GONE
+                        maybeAutoSelectDiscoveredMac(macs)
                     }
                 }
                 launch {
@@ -188,11 +190,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onMacSelected(mac: DiscoveredMac) {
+        if (DroidMicStateRepository.state.value.isStreamingOrConnecting) {
+            return
+        }
+        applySelectedMac(mac)
+        if (DroidMicStateRepository.state.value.connectionState == ConnectionState.ERROR) {
+            DroidMicStateRepository.setDisconnected(errorMessage = null)
+        }
+    }
+
+    private fun maybeAutoSelectDiscoveredMac(macs: List<DiscoveredMac>) {
+        val currentSnapshot = DroidMicStateRepository.state.value
+        if (currentSnapshot.isStreamingOrConnecting) return
+
+        val candidate = MacEndpointResolver.resolveAutoSelection(
+            currentHost = binding.editHost.text?.toString().orEmpty(),
+            currentPort = binding.editPort.text?.toString().orEmpty(),
+            discoveredMacs = macs,
+        ) ?: return
+
+        applySelectedMac(candidate)
+
+        if (currentSnapshot.connectionState == ConnectionState.ERROR &&
+            currentSnapshot.errorMessage == getString(R.string.error_invalid_endpoint)
+        ) {
+            DroidMicStateRepository.setDisconnected(errorMessage = null)
+        }
+    }
+
+    private fun applySelectedMac(mac: DiscoveredMac) {
         selectedMacLabel = mac.displayName
-        suppressEndpointEditCallback = true
-        binding.editHost.setText(mac.host)
-        binding.editPort.setText(mac.port.toString())
-        suppressEndpointEditCallback = false
+        val targetHost = mac.host
+        val targetPort = mac.port.toString()
+        val currentHost = binding.editHost.text?.toString().orEmpty()
+        val currentPort = binding.editPort.text?.toString().orEmpty()
+        if (currentHost != targetHost || currentPort != targetPort) {
+            suppressEndpointEditCallback = true
+            if (currentHost != targetHost) {
+                binding.editHost.setText(targetHost)
+            }
+            if (currentPort != targetPort) {
+                binding.editPort.setText(targetPort)
+            }
+            suppressEndpointEditCallback = false
+        }
         persistManualInputs()
     }
 
@@ -204,19 +245,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connectFromInputs() {
-        val host = EndpointValidator.normalizeHost(binding.editHost.text?.toString().orEmpty())
-        val portText = binding.editPort.text?.toString().orEmpty()
-        val port = EndpointValidator.parsePort(portText)
-        if (!EndpointValidator.isValid(host, port)) {
+        val resolved = MacEndpointResolver.resolveConnectTarget(
+            rawHost = binding.editHost.text?.toString().orEmpty(),
+            rawPort = binding.editPort.text?.toString().orEmpty(),
+            currentLabel = selectedMacLabel,
+            discoveredMacs = macDiscovery.discoveredMacs.value,
+        )
+        if (resolved == null) {
             DroidMicStateRepository.setError(getString(R.string.error_invalid_endpoint))
             return
         }
-        endpointPreferences.save(host, port.toString())
+        if (resolved.autoSelectedMac != null) {
+            applySelectedMac(resolved.autoSelectedMac)
+        } else {
+            selectedMacLabel = resolved.label
+            endpointPreferences.save(resolved.host, resolved.port.toString())
+            macAdapter.setSelectedEndpoint(resolved.host, resolved.port.toString())
+        }
         DroidMicService.startStreaming(
             context = this,
-            host = host,
-            port = port!!,
-            label = selectedMacLabel,
+            host = resolved.host,
+            port = resolved.port,
+            label = resolved.label,
         )
     }
 
