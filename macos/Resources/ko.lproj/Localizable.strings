@@ -77,6 +77,12 @@
 "setup.state_paused" = "중지됨";
 "setup.state_unknown_device" = "없음";
 
+"pairing.code_title" = "연결 코드";
+"pairing.cancel" = "취소";
+"pairing.trusted_devices_title" = "신뢰된 기기";
+"pairing.trusted_devices_empty" = "없음";
+"pairing.remove_device" = "해제";
+
 "language.title" = "언어";
 "language.system" = "시스템";
 "language.korean" = "한국어";

@@ -77,6 +77,12 @@
 "setup.state_paused" = "Paused";
 "setup.state_unknown_device" = "None";
 
+"pairing.code_title" = "Pairing Code";
+"pairing.cancel" = "Cancel";
+"pairing.trusted_devices_title" = "Trusted Devices";
+"pairing.trusted_devices_empty" = "None";
+"pairing.remove_device" = "Remove";
+
 "language.title" = "Language";
 "language.system" = "System";
 "language.korean" = "한국어";

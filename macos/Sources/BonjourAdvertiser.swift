@@ -16,11 +16,13 @@ final class BonjourAdvertiser: NSObject {
     /// Builds the protocol v1 TXT record dictionary per `docs/PROTOCOL.md`.
     static func makeTXTRecordDictionary(
         displayName: String,
+        macIdHex: String,
         sampleRate: Int = 48_000,
         channels: Int = 1,
         frameSamples: Int = 480
     ) -> [String: Data] {
-        let entries: [String: String] = [
+        let normalizedMacId = macIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var entries: [String: String] = [
             "v": "1",
             "sr": "\(sampleRate)",
             "ch": "\(channels)",
@@ -28,6 +30,9 @@ final class BonjourAdvertiser: NSObject {
             "proto": "pcm16le",
             "name": displayName,
         ]
+        if !normalizedMacId.isEmpty {
+            entries["id"] = normalizedMacId
+        }
         var dict: [String: Data] = [:]
         for (key, value) in entries {
             dict[key] = Data(value.utf8)
@@ -37,12 +42,14 @@ final class BonjourAdvertiser: NSObject {
 
     static func encodeTXTRecord(
         displayName: String,
+        macIdHex: String,
         sampleRate: Int = 48_000,
         channels: Int = 1,
         frameSamples: Int = 480
     ) -> Data {
         let dict = makeTXTRecordDictionary(
             displayName: displayName,
+            macIdHex: macIdHex,
             sampleRate: sampleRate,
             channels: channels,
             frameSamples: frameSamples
@@ -50,7 +57,7 @@ final class BonjourAdvertiser: NSObject {
         return NetService.data(fromTXTRecord: dict)
     }
 
-    func start(port: UInt16, displayName: String? = nil) {
+    func start(port: UInt16, macIdHex: String, displayName: String? = nil) {
         stop()
 
         guard port > 0 else {
@@ -70,7 +77,7 @@ final class BonjourAdvertiser: NSObject {
         )
         netService.delegate = self
 
-        let txtData = Self.encodeTXTRecord(displayName: resolvedName)
+        let txtData = Self.encodeTXTRecord(displayName: resolvedName, macIdHex: macIdHex)
         netService.setTXTRecord(txtData)
         netService.schedule(in: .main, forMode: .common)
         netService.publish()

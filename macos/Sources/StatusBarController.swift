@@ -63,6 +63,13 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             self?.updateStatusIcon()
         }
         .store(in: &cancellables)
+
+        bridge.newPendingPairPinPublisher
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.presentPopoverForPairing()
+            }
+            .store(in: &cancellables)
     }
 
     private func updateStatusIcon() {
@@ -133,6 +140,15 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
+    }
+
+    private func presentPopoverForPairing() {
+        guard let button = statusItem.button else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if !popover.isShown {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+        popover.contentViewController?.view.window?.makeKeyAndOrderFront(nil)
     }
 
     private func showContextMenu(from button: NSStatusBarButton) {

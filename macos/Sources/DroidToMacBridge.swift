@@ -23,6 +23,45 @@ struct OutputDevice: Identifiable, Equatable, Hashable, Sendable {
     var id: String { name }
 }
 
+struct TrustedDevice: Identifiable, Codable, Equatable, Hashable, Sendable {
+    let clientIdHex: String
+    let authTokenHex: String
+    let deviceName: String
+
+    var id: String { clientIdHex }
+
+    var displayName: String {
+        let trimmed = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? String(clientIdHex.prefix(8)) : trimmed
+    }
+}
+
+struct PendingPairPin: Equatable, Sendable {
+    let clientIdHex: String
+    let deviceName: String
+    let peerAddr: String
+    let pinCode: String
+    let remainingAttempts: UInt8
+    let expiresInSecs: UInt32
+
+    var displayName: String {
+        let trimmed = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        let addr = peerAddr.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !addr.isEmpty {
+            return addr
+        }
+        return String(clientIdHex.prefix(8))
+    }
+
+    /// 4-digit PIN formatted with single spaces for legibility, e.g. "4 8 2 1".
+    var spacedPinCode: String {
+        pinCode.map(String.init).joined(separator: " ")
+    }
+}
+
 struct TelemetrySnapshot: Equatable, Sendable {
     var state: ReceiverState = .idle
     var boundPort: UInt16 = 0
@@ -36,6 +75,7 @@ struct TelemetrySnapshot: Equatable, Sendable {
     var packetsLost: UInt64 = 0
     var packetsReordered: UInt64 = 0
     var audioUnderruns: UInt64 = 0
+    var rejectedUntrustedPackets: UInt64 = 0
     var jitterMs: Float = 0.0
     var bufferMs: Float = 0.0
     var targetBufferMs: Float = 0.0
@@ -44,6 +84,7 @@ struct TelemetrySnapshot: Equatable, Sendable {
     var outputChannels: UInt16 = 0
     var activeDevice: String = ""
     var peerAddr: String = ""
+    var peerName: String = ""
     var lastError: String = ""
 
     static let empty = TelemetrySnapshot()
@@ -63,6 +104,7 @@ struct TelemetrySnapshot: Equatable, Sendable {
         self.packetsLost = cStats.packets_lost
         self.packetsReordered = cStats.packets_reordered
         self.audioUnderruns = cStats.audio_underruns
+        self.rejectedUntrustedPackets = cStats.rejected_untrusted_packets
         self.jitterMs = cStats.jitter_ms
         self.bufferMs = cStats.buffer_ms
         self.targetBufferMs = cStats.target_buffer_ms
@@ -71,6 +113,7 @@ struct TelemetrySnapshot: Equatable, Sendable {
         self.outputChannels = cStats.output_channels
         self.activeDevice = Self.decodeCString(cStats.active_device)
         self.peerAddr = Self.decodeCString(cStats.peer_addr)
+        self.peerName = Self.decodeCString(cStats.peer_name)
         self.lastError = Self.decodeCString(cStats.last_error)
     }
 
@@ -191,6 +234,10 @@ private final class RawEngineHandle {
 final class DroidToMacBridge: ObservableObject {
     static let blackHoleDefaultSelection = ""
 
+    private static let macIdDefaultsKey = "droidtomac.macIdHex"
+    private static let trustedDevicesDefaultsKey = "droidtomac.trustedDevices"
+    private static let pairingPollInterval: TimeInterval = 0.40
+
     private enum BridgeErrorState: Equatable {
         case bridgeError(DroidToMacBridgeError)
         case engineInitFailed
@@ -224,15 +271,31 @@ final class DroidToMacBridge: ObservableObject {
     @Published private(set) var bonjourServiceName: String = ""
     @Published private(set) var bonjourError: String?
 
+    /// Active 4-digit PIN pairing challenge, trusted device registry, and connected peer name.
+    @Published private(set) var pendingPairPin: PendingPairPin?
+    @Published private(set) var trustedDevices: [TrustedDevice] = []
+    @Published private(set) var connectedDeviceName: String = ""
+
     /// Smoothed meter values for responsive 25 Hz UI animation.
     @Published private(set) var smoothedRms: Float = 0.0
     @Published private(set) var heldPeak: Float = 0.0
     @Published private(set) var meterPhase: Double = 0.0
     @Published private(set) var sessionElapsedSeconds: Int = 0
 
+    /// Stable 32-char lowercase hex Mac ID persisted across launches and advertised in Bonjour TXT `id=`.
+    let macIdHex: String
+
+    /// Fires whenever a new pending PIN challenge arrives (nil -> non-nil, new client, or new PIN).
+    var newPendingPairPinPublisher: AnyPublisher<PendingPairPin, Never> {
+        newPendingPairPinSubject.eraseToAnyPublisher()
+    }
+
+    private let userDefaults: UserDefaults
     private let engine: RawEngineHandle?
     private let bonjour = BonjourAdvertiser()
+    private let newPendingPairPinSubject = PassthroughSubject<PendingPairPin, Never>()
     private var pollTimer: Timer?
+    private var pairingPollTimer: Timer?
     private var isPopoverOpen: Bool = false
     private var peakHoldFrames: Int = 0
     private var connectedSince: Date?
@@ -287,8 +350,12 @@ final class DroidToMacBridge: ObservableObject {
         return "BlackHole 2ch"
     }
 
-    /// Clean peer identifier for consumer-facing UI (strips ephemeral UDP source port when present).
+    /// Clean peer identifier for consumer-facing UI: prefers connected device name,
+    /// falling back to peer IP (without ephemeral UDP source port) only if name is empty.
     var connectedPeerDisplay: String {
+        if !connectedDeviceName.isEmpty {
+            return connectedDeviceName
+        }
         let raw = stats.peerAddr.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return "" }
         if raw.hasPrefix("["), let endBracket = raw.firstIndex(of: "]") {
@@ -319,9 +386,17 @@ final class DroidToMacBridge: ObservableObject {
         }
     }
 
-    init() {
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
+        self.macIdHex = Self.loadOrCreateMacId(userDefaults: userDefaults)
+        self.trustedDevices = Self.loadTrustedDevices(userDefaults: userDefaults)
         self.engine = RawEngineHandle()
-        if self.engine == nil {
+        if let engine = self.engine {
+            self.macIdHex.withCString { cStr in
+                _ = droidtomac_set_mac_id(engine.pointer, cStr)
+            }
+            syncTrustedDevicesToEngine(engine)
+        } else {
             self.errorState = .engineInitFailed
         }
 
@@ -339,6 +414,7 @@ final class DroidToMacBridge: ObservableObject {
 
     deinit {
         pollTimer?.invalidate()
+        pairingPollTimer?.invalidate()
     }
 
     // MARK: - Lifecycle
@@ -351,6 +427,7 @@ final class DroidToMacBridge: ObservableObject {
 
         refreshNetworkInfo()
         refreshOutputDevices(preserveExplicitSelection: true)
+        syncTrustedDevicesToEngine(engine)
 
         // Strict BlackHole default: pass NULL unless the user explicitly selected a device
         let rc: Int32
@@ -383,17 +460,22 @@ final class DroidToMacBridge: ObservableObject {
 
         let boundPort = droidtomac_get_bound_port(engine.pointer)
         if boundPort > 0 {
-            bonjour.start(port: boundPort)
+            bonjour.start(port: boundPort, macIdHex: macIdHex)
         }
 
         pollStatsOnce()
+        pollPairingState()
         updatePollingSchedule()
     }
 
     func stopListening() {
         bonjour.stop()
         if let engine {
+            drainNewlyTrustedDevices(engine: engine)
             _ = droidtomac_stop(engine.pointer)
+        }
+        if pendingPairPin != nil {
+            pendingPairPin = nil
         }
         smoothedRms = 0
         heldPeak = 0
@@ -401,6 +483,9 @@ final class DroidToMacBridge: ObservableObject {
         connectedSince = nil
         if sessionElapsedSeconds != 0 {
             sessionElapsedSeconds = 0
+        }
+        if !connectedDeviceName.isEmpty {
+            connectedDeviceName = ""
         }
         if !isBlackHoleMissing {
             errorState = nil
@@ -554,6 +639,215 @@ final class DroidToMacBridge: ObservableObject {
         }
     }
 
+    // MARK: - Pairing & Trusted Devices
+
+    /// Reads the active 32-char lowercase hex Mac ID directly from the Rust engine.
+    func readEngineMacId() -> String {
+        guard let engine else { return "" }
+        var buf = [CChar](repeating: 0, count: 33)
+        let rc = droidtomac_get_mac_id(engine.pointer, &buf, buf.count)
+        guard rc == DROIDTOMAC_OK else { return "" }
+        let bytes = buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    func cancelPendingPair() {
+        guard let engine else {
+            if pendingPairPin != nil {
+                pendingPairPin = nil
+            }
+            return
+        }
+
+        if let current = pendingPairPin, !current.clientIdHex.isEmpty {
+            _ = current.clientIdHex.withCString { cStr in
+                droidtomac_cancel_pair_request(engine.pointer, cStr)
+            }
+        } else {
+            _ = droidtomac_cancel_pair_request(engine.pointer, nil)
+        }
+
+        if pendingPairPin != nil {
+            pendingPairPin = nil
+        }
+    }
+
+    func removeTrustedDevice(clientIdHex: String) {
+        let normalized = clientIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return }
+
+        if let engine, Self.isValidHex16(normalized) {
+            _ = normalized.withCString { cStr in
+                droidtomac_remove_trusted_device(engine.pointer, cStr)
+            }
+        }
+
+        let updated = trustedDevices.filter { $0.clientIdHex != normalized }
+        if updated != trustedDevices {
+            trustedDevices = updated
+            saveTrustedDevices()
+        }
+        pollStatsOnce()
+    }
+
+    func pollPairingState() {
+        guard let engine else { return }
+
+        drainNewlyTrustedDevices(engine: engine)
+
+        var rawPending = DroidToMacPendingPairPin()
+        let pinRc = droidtomac_get_pending_pair_pin(engine.pointer, &rawPending)
+        let nextPending: PendingPairPin?
+        if pinRc == 1 {
+            let clientId = TelemetrySnapshot.decodeCString(rawPending.client_id_hex)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let deviceName = TelemetrySnapshot.decodeCString(rawPending.device_name)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let peerAddr = TelemetrySnapshot.decodeCString(rawPending.peer_addr)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let pinCode = TelemetrySnapshot.decodeCString(rawPending.pin_code)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if !clientId.isEmpty && !pinCode.isEmpty {
+                nextPending = PendingPairPin(
+                    clientIdHex: clientId,
+                    deviceName: deviceName,
+                    peerAddr: peerAddr,
+                    pinCode: pinCode,
+                    remainingAttempts: rawPending.remaining_attempts,
+                    expiresInSecs: rawPending.expires_in_secs
+                )
+            } else {
+                nextPending = nil
+            }
+        } else {
+            nextPending = nil
+        }
+
+        let previous = pendingPairPin
+        if previous != nextPending {
+            pendingPairPin = nextPending
+        }
+
+        if let next = nextPending {
+            let isNewChallenge = previous == nil
+                || previous?.clientIdHex != next.clientIdHex
+                || previous?.pinCode != next.pinCode
+            if isNewChallenge {
+                newPendingPairPinSubject.send(next)
+            }
+        }
+    }
+
+    private func drainNewlyTrustedDevices(engine: RawEngineHandle) {
+        var changed = false
+        while true {
+            var rawDevice = DroidToMacTrustedDevice()
+            let rc = droidtomac_pop_newly_trusted_device(engine.pointer, &rawDevice)
+            guard rc == 1 else { break }
+
+            let clientId = TelemetrySnapshot.decodeCString(rawDevice.client_id_hex)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let authToken = TelemetrySnapshot.decodeCString(rawDevice.auth_token_hex)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let deviceName = TelemetrySnapshot.decodeCString(rawDevice.device_name)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard Self.isValidHex16(clientId), Self.isValidHex16(authToken) else {
+                continue
+            }
+
+            let device = TrustedDevice(
+                clientIdHex: clientId,
+                authTokenHex: authToken,
+                deviceName: deviceName
+            )
+            if upsertTrustedDevice(device) {
+                changed = true
+            }
+        }
+        if changed {
+            saveTrustedDevices()
+        }
+    }
+
+    private func upsertTrustedDevice(_ device: TrustedDevice) -> Bool {
+        if let idx = trustedDevices.firstIndex(where: { $0.clientIdHex == device.clientIdHex }) {
+            guard trustedDevices[idx] != device else { return false }
+            trustedDevices[idx] = device
+            return true
+        }
+        trustedDevices.append(device)
+        return true
+    }
+
+    private func syncTrustedDevicesToEngine(_ engine: RawEngineHandle) {
+        for device in trustedDevices {
+            _ = device.clientIdHex.withCString { cid in
+                device.authTokenHex.withCString { tok in
+                    device.deviceName.withCString { name in
+                        droidtomac_add_trusted_device(engine.pointer, cid, tok, name)
+                    }
+                }
+            }
+        }
+    }
+
+    private func saveTrustedDevices() {
+        guard let data = try? JSONEncoder().encode(trustedDevices) else { return }
+        userDefaults.set(data, forKey: Self.trustedDevicesDefaultsKey)
+    }
+
+    private static func loadOrCreateMacId(userDefaults: UserDefaults) -> String {
+        if let saved = userDefaults.string(forKey: macIdDefaultsKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(),
+           isValidHex16(saved) {
+            return saved
+        }
+        let generated = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        userDefaults.set(generated, forKey: macIdDefaultsKey)
+        return generated
+    }
+
+    private static func loadTrustedDevices(userDefaults: UserDefaults) -> [TrustedDevice] {
+        guard let data = userDefaults.data(forKey: trustedDevicesDefaultsKey),
+              let decoded = try? JSONDecoder().decode([TrustedDevice].self, from: data) else {
+            return []
+        }
+        var seen: Set<String> = []
+        var valid: [TrustedDevice] = []
+        for item in decoded {
+            let cid = item.clientIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let tok = item.authTokenHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let name = item.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isValidHex16(cid), isValidHex16(tok), seen.insert(cid).inserted else {
+                continue
+            }
+            valid.append(TrustedDevice(clientIdHex: cid, authTokenHex: tok, deviceName: name))
+        }
+        return valid
+    }
+
+    static func isValidHex16(_ hex: String) -> Bool {
+        guard hex.count == 32 else { return false }
+        var hasNonZero = false
+        for scalar in hex.unicodeScalars {
+            let v = scalar.value
+            let isDigit = (0x30...0x39).contains(v)
+            let isLowerHex = (0x61...0x66).contains(v)
+            let isUpperHex = (0x41...0x46).contains(v)
+            guard isDigit || isLowerHex || isUpperHex else { return false }
+            if v != 0x30 {
+                hasNonZero = true
+            }
+        }
+        return hasNonZero
+    }
+
     // MARK: - Polling
 
     func setPopoverOpen(_ open: Bool) {
@@ -562,6 +856,9 @@ final class DroidToMacBridge: ObservableObject {
             refreshNetworkInfo()
             refreshOutputDevices(preserveExplicitSelection: true)
             pollStatsOnce()
+            if isRunning {
+                pollPairingState()
+            }
         }
         updatePollingSchedule()
     }
@@ -578,6 +875,13 @@ final class DroidToMacBridge: ObservableObject {
         }
         if isMuted != snapshot.muted {
             isMuted = snapshot.muted
+        }
+
+        let nextConnectedName = snapshot.state == .connected
+            ? snapshot.peerName.trimmingCharacters(in: .whitespacesAndNewlines)
+            : ""
+        if connectedDeviceName != nextConnectedName {
+            connectedDeviceName = nextConnectedName
         }
 
         if snapshot.state == .connected {
@@ -643,25 +947,40 @@ final class DroidToMacBridge: ObservableObject {
     private func updatePollingSchedule() {
         pollTimer?.invalidate()
         pollTimer = nil
+        pairingPollTimer?.invalidate()
+        pairingPollTimer = nil
 
-        let interval: TimeInterval?
+        let statsInterval: TimeInterval?
         if isPopoverOpen {
-            interval = 0.04 // 25 Hz while popover is open for smooth level meter
+            statsInterval = 0.04 // 25 Hz while popover is open for smooth level meter
         } else if isRunning {
-            interval = 0.50 // 2 Hz in background to keep status bar icon accurate
+            statsInterval = 0.50 // 2 Hz in background to keep status bar icon accurate
         } else {
-            interval = nil
+            statsInterval = nil
         }
 
-        guard let interval else { return }
-
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.pollStatsOnce()
+        if let statsInterval {
+            let timer = Timer(timeInterval: statsInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.pollStatsOnce()
+                }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            pollTimer = timer
         }
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
+
+        // Background pairing poll runs whenever listening (even when popover is closed)
+        // so incoming 4-digit PIN requests auto-open the popover immediately and newly
+        // trusted devices are persisted without waiting for user interaction.
+        if isRunning {
+            let pTimer = Timer(timeInterval: Self.pairingPollInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.pollPairingState()
+                }
+            }
+            RunLoop.main.add(pTimer, forMode: .common)
+            pairingPollTimer = pTimer
+        }
     }
 
     private func preferredBlackHoleDevice(in devices: [OutputDevice]) -> OutputDevice? {

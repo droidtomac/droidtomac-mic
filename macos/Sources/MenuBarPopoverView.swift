@@ -24,6 +24,7 @@ struct MenuBarPopoverView: View {
     private let readyGreen = Color(red: 0x22 / 255.0, green: 0xC5 / 255.0, blue: 0x5E / 255.0)
     private let warningAmber = Color(red: 0xF5 / 255.0, green: 0x9E / 255.0, blue: 0x0B / 255.0)
     private let errorCoral = Color(red: 0xFF / 255.0, green: 0x45 / 255.0, blue: 0x3A / 255.0)
+    private let pairingAccent = Color(red: 0x38 / 255.0, green: 0xBD / 255.0, blue: 0xF8 / 255.0)
 
     private var isSetupReady: Bool {
         !bridge.isBlackHoleMissing
@@ -79,6 +80,10 @@ struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: 14) {
             headerSection
 
+            if let pendingPin = bridge.pendingPairPin {
+                pendingPairPinSection(pendingPin)
+            }
+
             AudioLevelMeterView(
                 rms: bridge.smoothedRms,
                 peak: bridge.heldPeak,
@@ -123,6 +128,8 @@ struct MenuBarPopoverView: View {
         .frame(width: 296, alignment: .top)
         .fixedSize(horizontal: true, vertical: true)
         .animation(nil, value: isDetailsExpanded)
+        .animation(nil, value: bridge.pendingPairPin != nil)
+        .animation(nil, value: bridge.trustedDevices.count)
         .animation(nil, value: bridge.isBlackHoleMissing)
         .animation(nil, value: bridge.isNonBlackHoleSelected)
         .animation(nil, value: bridge.errorMessage)
@@ -222,6 +229,60 @@ struct MenuBarPopoverView: View {
             }
         }
         .frame(height: 44, alignment: .top)
+    }
+
+    // MARK: - 4-Digit Pairing PIN (Minimal Concept C Surface)
+
+    private func pendingPairPinSection(_ pending: PendingPairPin) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(l10n.string("pairing.code_title"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(inkPrimary)
+                        .lineLimit(1)
+
+                    Text(pending.displayName)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(inkSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    bridge.cancelPendingPair()
+                } label: {
+                    Text(l10n.string("pairing.cancel"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(6)))
+                .padding(.trailing, -8)
+            }
+
+            Text(pending.spacedPinCode)
+                .font(.system(size: 30, weight: .bold, design: .monospaced).monospacedDigit())
+                .tracking(2.0)
+                .foregroundStyle(pairingAccent)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 4)
+                .textSelection(.enabled)
+                .accessibilityLabel(pending.pinCode)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(elevatedSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
+        )
     }
 
     // MARK: - Inline Safety Banners (Zero Card Boxes)
@@ -510,6 +571,9 @@ struct MenuBarPopoverView: View {
             // Setup Status 3-Row Checklist (pure typography + 6pt status dots, zero card border)
             setupChecklistSection
 
+            // Trusted Devices
+            trustedDevicesSection
+
             // Output Device Picker
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -767,6 +831,56 @@ struct MenuBarPopoverView: View {
                         : l10n.string("setup.state_paused"),
                     isOk: receiverOk
                 )
+            }
+        }
+    }
+
+    private var trustedDevicesSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(l10n.string("pairing.trusted_devices_title"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(inkTertiary)
+                Spacer()
+                if bridge.trustedDevices.isEmpty {
+                    Text(l10n.string("pairing.trusted_devices_empty"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(inkTertiary)
+                }
+            }
+
+            if !bridge.trustedDevices.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(bridge.trustedDevices) { device in
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(readyGreen)
+                                .frame(width: 10)
+
+                            Text(device.displayName)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(inkPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+
+                            Spacer(minLength: 6)
+
+                            Button {
+                                bridge.removeTrustedDevice(clientIdHex: device.clientIdHex)
+                            } label: {
+                                Text(l10n.string("pairing.remove_device"))
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(errorCoral.opacity(0.9))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                            }
+                            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(5)))
+                            .padding(.trailing, -6)
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                }
             }
         }
     }

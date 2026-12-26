@@ -6,11 +6,40 @@ import Foundation
 private func runSmokeTest() -> Int32 {
     print("[DroidToMac Mic smoke-test] Starting headless FFI & bridge verification...")
 
-    // 1. Verify Bonjour TXT record encoding matches docs/PROTOCOL.md
-    let txtData = BonjourAdvertiser.encodeTXTRecord(displayName: "DroidToMac-Test-Mac")
+    // 1. Initialize DroidToMacBridge with an isolated UserDefaults suite for smoke-test verification
+    let testSuiteName = "com.droidtomac.mic.smoketest.\(UUID().uuidString)"
+    let testDefaults = UserDefaults(suiteName: testSuiteName) ?? .standard
+    defer {
+        testDefaults.removePersistentDomain(forName: testSuiteName)
+    }
+
+    let bridge = DroidToMacBridge(userDefaults: testDefaults)
+    guard DroidToMacBridge.isValidHex16(bridge.macIdHex) else {
+        fputs("[DroidToMac Mic smoke-test] FAIL: Invalid generated macIdHex '\(bridge.macIdHex)'\n", stderr)
+        return 1
+    }
+    let engineMacId = bridge.readEngineMacId()
+    guard engineMacId == bridge.macIdHex else {
+        fputs("[DroidToMac Mic smoke-test] FAIL: Engine mac_id '\(engineMacId)' != bridge.macIdHex '\(bridge.macIdHex)'\n", stderr)
+        return 1
+    }
+    // Verify mac_id persists across bridge re-instantiation
+    let bridgeReloaded = DroidToMacBridge(userDefaults: testDefaults)
+    guard bridgeReloaded.macIdHex == bridge.macIdHex else {
+        fputs("[DroidToMac Mic smoke-test] FAIL: macIdHex did not persist across init\n", stderr)
+        return 1
+    }
+    print("[DroidToMac Mic smoke-test] Stable mac_id verified: \(bridge.macIdHex)")
+
+    // 2. Verify Bonjour TXT record encoding matches docs/PROTOCOL.md (including id=<mac_id_hex>)
+    let txtData = BonjourAdvertiser.encodeTXTRecord(
+        displayName: "DroidToMac-Test-Mac",
+        macIdHex: bridge.macIdHex
+    )
     let decoded = NetService.dictionary(fromTXTRecord: txtData)
     let expected: [String: String] = [
         "v": "1",
+        "id": bridge.macIdHex,
         "sr": "48000",
         "ch": "1",
         "frame": "480",
@@ -23,10 +52,8 @@ private func runSmokeTest() -> Int32 {
             return 1
         }
     }
-    print("[DroidToMac Mic smoke-test] Bonjour TXT record verified: \(expected.keys.sorted().joined(separator: ", "))")
+    print("[DroidToMac Mic smoke-test] Bonjour TXT record verified: \(expected.keys.sorted().joined(separator: ", ")) (id=\(bridge.macIdHex))")
 
-    // 2. Initialize DroidToMacBridge (wraps droidtomac_create, device listing, stats polling)
-    let bridge = DroidToMacBridge()
     print("[DroidToMac Mic smoke-test] Enumerated \(bridge.outputDevices.count) CoreAudio output device(s); hasBlackHole=\(bridge.hasBlackHoleDevice)")
     print("[DroidToMac Mic smoke-test] Default selectedDeviceName='\(bridge.selectedDeviceName)' (isNonBlackHoleSelected=\(bridge.isNonBlackHoleSelected))")
 
@@ -80,11 +107,14 @@ private func runSmokeTest() -> Int32 {
        let koBundle = LocalizationManager.bundle(forCode: "ko") {
         let enTitle = enBundle.localizedString(forKey: "action.open_sound_settings", value: "", table: nil)
         let koTitle = koBundle.localizedString(forKey: "action.open_sound_settings", value: "", table: nil)
-        guard enTitle == "Sound Settings", koTitle == "사운드 설정" else {
-            fputs("[DroidToMac Mic smoke-test] FAIL: Localization lookup mismatch (en='\(enTitle)', ko='\(koTitle)')\n", stderr)
+        let enPin = enBundle.localizedString(forKey: "pairing.code_title", value: "", table: nil)
+        let koPin = koBundle.localizedString(forKey: "pairing.code_title", value: "", table: nil)
+        guard enTitle == "Sound Settings", koTitle == "사운드 설정",
+              enPin == "Pairing Code", koPin == "연결 코드" else {
+            fputs("[DroidToMac Mic smoke-test] FAIL: Localization lookup mismatch (en='\(enTitle)'/'\(enPin)', ko='\(koTitle)'/'\(koPin)')\n", stderr)
             return 8
         }
-        print("[DroidToMac Mic smoke-test] Localizations verified: en='\(enTitle)', ko='\(koTitle)'")
+        print("[DroidToMac Mic smoke-test] Localizations verified: en='\(enTitle)' / '\(enPin)', ko='\(koTitle)' / '\(koPin)'")
     }
 
     print("[DroidToMac Mic smoke-test] PASS")
