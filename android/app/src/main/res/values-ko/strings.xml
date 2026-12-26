@@ -43,6 +43,14 @@
     <string name="notification_title_connecting">DroidMic · 연결 중</string>
     <string name="notification_text_target">%1$s(으)로 48 kHz 모노 PCM16 전송 중</string>
     <string name="notification_text_muted">마이크 음소거됨 (%1$s 연결 유지 중)</string>
+    <string name="notification_short_live">송신 중</string>
+    <string name="notification_short_muted">음소거</string>
+    <string name="notification_short_connecting">연결 중</string>
+
+    <string name="live_updates_banner_title">실시간 알림 / 나우바</string>
+    <string name="live_updates_banner_text">실시간 알림을 허용하면 잠금 화면 나우바(Now Bar)에 DroidMic이 표시됩니다.</string>
+    <string name="live_updates_settings_button">설정 열기</string>
+    <string name="live_updates_dismiss_button">닫기</string>
 
     <string name="language_dialog_title">언어</string>
     <string name="language_option_system">시스템 기본값</string>

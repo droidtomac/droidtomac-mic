@@ -43,6 +43,14 @@
     <string name="notification_title_connecting">DroidMic · Connecting</string>
     <string name="notification_text_target">Sending 48 kHz mono PCM16 to %1$s</string>
     <string name="notification_text_muted">Microphone muted (keeping session alive to %1$s)</string>
+    <string name="notification_short_live">LIVE</string>
+    <string name="notification_short_muted">MUTED</string>
+    <string name="notification_short_connecting">SYNC</string>
+
+    <string name="live_updates_banner_title">Live Updates / Now Bar</string>
+    <string name="live_updates_banner_text">Enable Live Updates to show DroidMic on the lock screen Now Bar.</string>
+    <string name="live_updates_settings_button">Open Settings</string>
+    <string name="live_updates_dismiss_button">Dismiss</string>
 
     <string name="language_dialog_title">Language</string>
     <string name="language_option_system">System Default</string>

@@ -1,10 +1,13 @@
 package com.droidmic.android.ui
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedMacLabel: String = ""
     private var suppressEndpointEditCallback = false
     private var pendingConnectAfterPermission = false
+    private var liveUpdatesBannerDismissed = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -73,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         setupButtons()
         updateLanguageButtonLabel()
         updatePermissionBanner()
+        updateLiveUpdatesBanner()
         observeFlows()
     }
 
@@ -81,6 +86,12 @@ class MainActivity : AppCompatActivity() {
         macDiscovery.start()
         updateLanguageButtonLabel()
         updatePermissionBanner()
+        updateLiveUpdatesBanner()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateLiveUpdatesBanner()
     }
 
     override fun onStop() {
@@ -144,6 +155,13 @@ class MainActivity : AppCompatActivity() {
         }
         binding.buttonGrantPermission.setOnClickListener {
             requestRequiredPermissions(connectAfterGrant = false)
+        }
+        binding.buttonOpenLiveUpdateSettings.setOnClickListener {
+            openLiveUpdateSettings()
+        }
+        binding.buttonDismissLiveUpdateBanner.setOnClickListener {
+            liveUpdatesBannerDismissed = true
+            updateLiveUpdatesBanner()
         }
         binding.buttonRefreshDiscovery.setOnClickListener {
             macDiscovery.restart()
@@ -345,6 +363,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.textPacketsSent.text = snapshot.packetsSent.toString()
         binding.textSendErrors.text = snapshot.sendErrors.toString()
+        updateLiveUpdatesBanner()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -366,6 +385,33 @@ class MainActivity : AppCompatActivity() {
     private fun updatePermissionBanner() {
         binding.cardPermissionBanner.visibility =
             if (hasMicPermission()) View.GONE else View.VISIBLE
+    }
+
+    private fun updateLiveUpdatesBanner() {
+        val shouldShow = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && !liveUpdatesBannerDismissed
+        ) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm != null && !nm.canPostPromotedNotifications()
+        } else {
+            false
+        }
+        binding.cardLiveUpdatesBanner.visibility = if (shouldShow) View.VISIBLE else View.GONE
+    }
+
+    private fun openLiveUpdateSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val promoIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+            if (runCatching { startActivity(promoIntent) }.isSuccess) {
+                return
+            }
+        }
+        val fallbackIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        runCatching { startActivity(fallbackIntent) }
     }
 
     private fun requestRequiredPermissions(connectAfterGrant: Boolean) {

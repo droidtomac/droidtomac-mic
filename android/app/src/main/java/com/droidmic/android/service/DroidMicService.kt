@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -30,6 +31,7 @@ import com.droidmic.android.prefs.AppLanguageManager
 import com.droidmic.android.ui.MainActivity
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Pure decision helper determining whether a dismissed foreground streaming
@@ -56,6 +58,71 @@ object NotificationPersistencePolicy {
 }
 
 /**
+ * Concise status chip selection for Android 16+ Live Updates / Samsung Now Bar
+ * (`shortCriticalText` should stay <= 7 characters so the status bar chip never ellipsizes).
+ */
+enum class LiveUpdateChipKind {
+    CONNECTING,
+    MUTED,
+    STREAMING,
+}
+
+object LiveUpdateNotificationPolicy {
+    const val MAX_SHORT_CRITICAL_TEXT_LENGTH = 7
+
+    fun chipKindFor(
+        connectionState: ConnectionState,
+        isMuted: Boolean,
+    ): LiveUpdateChipKind = when {
+        connectionState == ConnectionState.CONNECTING -> LiveUpdateChipKind.CONNECTING
+        isMuted -> LiveUpdateChipKind.MUTED
+        else -> LiveUpdateChipKind.STREAMING
+    }
+
+    fun selectShortCriticalText(
+        connectionState: ConnectionState,
+        isMuted: Boolean,
+        streamingText: String,
+        mutedText: String,
+        connectingText: String,
+    ): String = when (chipKindFor(connectionState, isMuted)) {
+        LiveUpdateChipKind.CONNECTING -> connectingText
+        LiveUpdateChipKind.MUTED -> mutedText
+        LiveUpdateChipKind.STREAMING -> streamingText
+    }
+}
+
+/**
+ * Tracks a single session start timestamp so the Live Update / Now Bar chronometer
+ * keeps running smoothly across CONNECTING -> CONNECTED transitions, mute toggles,
+ * locale refreshes, and notification reposts, and resets only on disconnect.
+ */
+class StreamingChronometerTracker {
+    private val startedAtMs = AtomicLong(0L)
+
+    fun startNewSession(nowMs: Long): Long {
+        val normalized = nowMs.coerceAtLeast(1L)
+        startedAtMs.set(normalized)
+        return normalized
+    }
+
+    fun currentOrStart(nowMs: Long): Long {
+        val normalized = nowMs.coerceAtLeast(1L)
+        while (true) {
+            val current = startedAtMs.get()
+            if (current > 0L) return current
+            if (startedAtMs.compareAndSet(0L, normalized)) return normalized
+        }
+    }
+
+    fun currentTimestampOrNull(): Long? = startedAtMs.get().takeIf { it > 0L }
+
+    fun reset() {
+        startedAtMs.set(0L)
+    }
+}
+
+/**
  * Microphone Foreground Service running the high-priority, zero-GC audio capture loop
  * and keeping streaming alive under screen lock via a partial WakeLock.
  */
@@ -67,6 +134,7 @@ class DroidMicService : Service() {
 
     private val mutedFlag = AtomicBoolean(false)
     private val stoppingFlag = AtomicBoolean(false)
+    private val chronometerTracker = StreamingChronometerTracker()
     private val sessionLock = Any()
 
     private var activeSender: SenderBridge? = null
@@ -164,6 +232,7 @@ class DroidMicService : Service() {
         val targetDisplay = if (label.isNotBlank()) "$label ($host:$port)" else "$host:$port"
         currentTargetDisplay = targetDisplay
         mutedFlag.set(false)
+        chronometerTracker.startNewSession(System.currentTimeMillis())
         DroidMicStateRepository.setConnecting(host, port, label, muted = false)
 
         // Promote to foreground immediately on main thread before background connect starts.
@@ -173,6 +242,7 @@ class DroidMicService : Service() {
             isMuted = false,
         )
         startForegroundWithMicType(initialNotification)
+        logLiveUpdateEligibility(initialNotification)
 
         controlExecutor.execute {
             startStreamingInternal(host, port, label, targetDisplay)
@@ -332,12 +402,14 @@ class DroidMicService : Service() {
 
         if (!preserveState) {
             stoppingFlag.set(true)
+            chronometerTracker.reset()
             DroidMicStateRepository.setDisconnected(error)
         }
     }
 
     private fun stopForegroundAndSelf() {
         stoppingFlag.set(true)
+        chronometerTracker.reset()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -471,15 +543,30 @@ class DroidMicService : Service() {
             localized.getString(R.string.action_mute)
         }
         val muteIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
+        val shortCriticalText = LiveUpdateNotificationPolicy.selectShortCriticalText(
+            connectionState = connectionState,
+            isMuted = isMuted,
+            streamingText = localized.getString(R.string.notification_short_live),
+            mutedText = localized.getString(R.string.notification_short_muted),
+            connectingText = localized.getString(R.string.notification_short_connecting),
+        )
+        val startedAtMs = chronometerTracker.currentOrStart(System.currentTimeMillis())
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(startedAtMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setRequestPromotedOngoing(true)
+            .setShortCriticalText(shortCriticalText)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openAppIntent)
@@ -492,7 +579,17 @@ class DroidMicService : Service() {
             }
     }
 
+    private fun logLiveUpdateEligibility(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val nm = getSystemService(NotificationManager::class.java)
+            val promotable = notification.hasPromotableCharacteristics()
+            val allowed = nm?.canPostPromotedNotifications() ?: false
+            Log.i(TAG, "Live Update promotable=$promotable allowed=$allowed")
+        }
+    }
+
     companion object {
+        private const val TAG = "DroidMicService"
         const val ACTION_START = "com.droidmic.android.action.START"
         const val ACTION_TOGGLE_MUTE = "com.droidmic.android.action.TOGGLE_MUTE"
         const val ACTION_SET_MUTE = "com.droidmic.android.action.SET_MUTE"
