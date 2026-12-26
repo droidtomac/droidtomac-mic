@@ -218,42 +218,6 @@
                     android:textStyle="bold" />
             </LinearLayout>
         </FrameLayout>
-
-        <!-- Minimal Permission Row (ONLY visible when RECORD_AUDIO is missing) -->
-        <LinearLayout
-            android:id="@+id/layoutPermissionPrompt"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/permission_banner_text"
-                android:textColor="@color/ink_secondary"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/buttonGrantPermission"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginStart="12dp"
-                android:background="@drawable/bg_ripple_pill_subtle"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="12dp"
-                android:text="@string/permission_grant_button"
-                android:textColor="@color/ink_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
     </LinearLayout>
 
     <!-- Centerpiece: Spacious Color-Accented Vertical Equalizer Stage -->

@@ -39,9 +39,6 @@
     <string name="setup_state_available">Available</string>
     <string name="setup_state_not_found">Not found</string>
 
-    <string name="permission_banner_text">Microphone access is required to stream audio.</string>
-    <string name="permission_grant_button">Allow</string>
-
     <string name="section_discovered_macs">Your Mac</string>
     <string name="discovery_scanning">Looking for Macs on Wi-Fi…</string>
     <string name="discovery_empty">Open DroidToMac Mic on your Mac to connect automatically.</string>

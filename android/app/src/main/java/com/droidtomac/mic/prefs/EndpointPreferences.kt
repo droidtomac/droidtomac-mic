@@ -42,12 +42,22 @@ class EndpointPreferences(context: Context) {
             .apply()
     }
 
+    fun isMicPermissionPermanentlyDenied(): Boolean =
+        prefs.getBoolean(KEY_MIC_PERMISSION_PERMANENTLY_DENIED, false)
+
+    fun setMicPermissionPermanentlyDenied(permanentlyDenied: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_MIC_PERMISSION_PERMANENTLY_DENIED, permanentlyDenied)
+            .apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "droidtomac_endpoint_prefs"
         private const val KEY_HOST = "manual_host"
         private const val KEY_PORT = "manual_port"
         private const val KEY_IS_MANUAL = "endpoint_is_manual"
         private const val KEY_FIRST_TIME_TIP_DISMISSED = "first_time_tip_dismissed"
+        private const val KEY_MIC_PERMISSION_PERMANENTLY_DENIED = "mic_permission_permanently_denied"
         const val DEFAULT_PORT = ""
         private const val LEGACY_DEFAULT_PORT = "48000"
 

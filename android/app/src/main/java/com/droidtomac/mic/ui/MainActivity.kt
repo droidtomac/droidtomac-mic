@@ -10,8 +10,10 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
@@ -21,6 +23,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -68,6 +71,9 @@ class MainActivity : AppCompatActivity() {
     private var currentReadinessBanner: ReadinessBanner = ReadinessBanner.NONE
     private var suppressEndpointEditCallback = false
     private var pendingConnectAfterPermission = false
+    private var hasAutoPromptedPermissions = false
+    private var micPermissionRationaleBeforeRequest = false
+    private var micPermissionRequestStartedAtMs = 0L
     private var isManualExpanded = false
 
     private var lastMuteButtonActive: Boolean? = null
@@ -82,13 +88,48 @@ class MainActivity : AppCompatActivity() {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { _ ->
-        updatePermissionPrompt()
-        if (pendingConnectAfterPermission && hasMicPermission()) {
-            pendingConnectAfterPermission = false
-            connectFromInputs()
-        } else {
-            pendingConnectAfterPermission = false
+    ) { results ->
+        val connectAfterGrant = pendingConnectAfterPermission
+        pendingConnectAfterPermission = false
+
+        if (Manifest.permission.RECORD_AUDIO !in results) {
+            return@registerForActivityResult
+        }
+
+        val granted = hasMicPermission()
+        val rationaleAfter = shouldShowMicPermissionRationale()
+        val elapsedMs = (SystemClock.elapsedRealtime() - micPermissionRequestStartedAtMs).coerceAtLeast(0L)
+        val outcome = MicPermissionPolicy.evaluateMicPermissionResult(
+            granted = granted,
+            connectAfterGrant = connectAfterGrant,
+            rationaleBeforeRequest = micPermissionRationaleBeforeRequest,
+            rationaleAfterRequest = rationaleAfter,
+            elapsedMs = elapsedMs,
+            previouslyPermanentlyDenied = endpointPreferences.isMicPermissionPermanentlyDenied(),
+        )
+
+        endpointPreferences.setMicPermissionPermanentlyDenied(outcome.permanentlyDenied)
+
+        if (granted) {
+            clearMicPermissionErrorIfActive()
+            val snapshot = DroidToMacStateRepository.state.value
+            renderStreamingState(snapshot)
+            updateSheetSetupChecklist(snapshot)
+            if (outcome.shouldConnectNow) {
+                connectFromInputs()
+            }
+            return@registerForActivityResult
+        }
+
+        val snapshot = DroidToMacStateRepository.state.value
+        renderStreamingState(snapshot)
+        updateSheetSetupChecklist(snapshot)
+
+        if (outcome.shouldShowPermissionError) {
+            DroidToMacStateRepository.setError(StreamingError.MicPermissionRequired)
+        }
+        if (outcome.shouldOpenSettings) {
+            openAppPermissionSettings()
         }
     }
 
@@ -104,6 +145,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         isManualExpanded = savedInstanceState?.getBoolean(STATE_MANUAL_EXPANDED, false) ?: false
+        hasAutoPromptedPermissions =
+            savedInstanceState?.getBoolean(STATE_AUTO_PROMPTED_PERMISSIONS, false) ?: false
+        pendingConnectAfterPermission =
+            savedInstanceState?.getBoolean(STATE_PENDING_CONNECT_AFTER_PERMISSION, false) ?: false
 
         applySystemBarInsets()
 
@@ -132,20 +177,22 @@ class MainActivity : AppCompatActivity() {
         binding.statusDotGlow.background = statusGlowDrawable
 
         setupButtons()
-        updatePermissionPrompt()
         observeFlows()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_MANUAL_EXPANDED, isManualExpanded)
+        outState.putBoolean(STATE_AUTO_PROMPTED_PERMISSIONS, hasAutoPromptedPermissions)
+        outState.putBoolean(STATE_PENDING_CONNECT_AFTER_PERMISSION, pendingConnectAfterPermission)
     }
 
     override fun onStart() {
         super.onStart()
         wifiStatusMonitor.start()
         macDiscovery.start()
-        updatePermissionPrompt()
+        syncMicPermissionState()
+        maybeAutoPromptPermissions()
     }
 
     override fun onStop() {
@@ -184,9 +231,6 @@ class MainActivity : AppCompatActivity() {
         binding.buttonMacSelector.setOnClickListener {
             showMacSettingsSheet(expandManual = false)
         }
-        binding.buttonGrantPermission.setOnClickListener {
-            requestRequiredPermissions(connectAfterGrant = false)
-        }
         binding.buttonReadinessAction.setOnClickListener {
             when (currentReadinessBanner) {
                 ReadinessBanner.WIFI_OFF -> openWifiSettings()
@@ -202,13 +246,29 @@ class MainActivity : AppCompatActivity() {
             if (current.isStreamingOrConnecting) {
                 DroidToMacService.stopStreaming(this)
             } else {
-                if (!hasMicPermission()) {
-                    requestRequiredPermissions(connectAfterGrant = true)
-                } else {
-                    if (!hasNotificationPermission()) {
-                        requestNotificationPermissionOnly()
+                when (
+                    MicPermissionPolicy.decideStartMicTapAction(
+                        hasMicPermission = hasMicPermission(),
+                        recordedPermanentlyDenied = endpointPreferences.isMicPermissionPermanentlyDenied(),
+                        shouldShowRationale = shouldShowMicPermissionRationale(),
+                    )
+                ) {
+                    MicPermissionTapAction.CONNECT_NOW -> {
+                        if (!hasNotificationPermission()) {
+                            requestNotificationPermissionOnly()
+                        }
+                        connectFromInputs()
                     }
-                    connectFromInputs()
+                    MicPermissionTapAction.REQUEST_SYSTEM_DIALOG -> {
+                        requestRequiredPermissions(
+                            connectAfterGrant = true,
+                            includeNotificationPermission = false,
+                        )
+                    }
+                    MicPermissionTapAction.OPEN_APP_SETTINGS -> {
+                        DroidToMacStateRepository.setError(StreamingError.MicPermissionRequired)
+                        openAppPermissionSettings()
+                    }
                 }
             }
         }
@@ -873,25 +933,69 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-    private fun updatePermissionPrompt() {
-        binding.layoutPermissionPrompt.visibility =
-            if (hasMicPermission()) View.GONE else View.VISIBLE
+    private fun shouldShowMicPermissionRationale(): Boolean =
+        ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)
+
+    private fun syncMicPermissionState() {
+        if (hasMicPermission()) {
+            endpointPreferences.setMicPermissionPermanentlyDenied(false)
+            clearMicPermissionErrorIfActive()
+        }
         val snapshot = DroidToMacStateRepository.state.value
         renderStreamingState(snapshot)
         updateSheetSetupChecklist(snapshot)
     }
 
-    private fun requestRequiredPermissions(connectAfterGrant: Boolean) {
-        pendingConnectAfterPermission = connectAfterGrant
+    private fun clearMicPermissionErrorIfActive() {
+        val current = DroidToMacStateRepository.state.value
+        if (current.connectionState == ConnectionState.ERROR &&
+            current.error == StreamingError.MicPermissionRequired
+        ) {
+            DroidToMacStateRepository.setDisconnected(error = null)
+        }
+    }
+
+    private fun maybeAutoPromptPermissions() {
+        val shouldPrompt = MicPermissionPolicy.shouldAutoPromptOnLaunch(
+            hasMicPermission = hasMicPermission(),
+            hasAutoPromptedThisSession = hasAutoPromptedPermissions,
+            recordedPermanentlyDenied = endpointPreferences.isMicPermissionPermanentlyDenied(),
+            shouldShowRationale = shouldShowMicPermissionRationale(),
+        )
+        if (shouldPrompt) {
+            hasAutoPromptedPermissions = true
+            requestRequiredPermissions(
+                connectAfterGrant = false,
+                includeNotificationPermission = true,
+            )
+        }
+    }
+
+    private fun requestRequiredPermissions(
+        connectAfterGrant: Boolean,
+        includeNotificationPermission: Boolean,
+    ) {
         val toRequest = buildList {
             if (!hasMicPermission()) add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+            if (includeNotificationPermission &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !hasNotificationPermission()
+            ) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        if (toRequest.isNotEmpty()) {
-            permissionLauncher.launch(toRequest.toTypedArray())
+        if (toRequest.isEmpty()) {
+            if (connectAfterGrant) {
+                connectFromInputs()
+            }
+            return
         }
+        pendingConnectAfterPermission = connectAfterGrant
+        if (Manifest.permission.RECORD_AUDIO in toRequest) {
+            micPermissionRationaleBeforeRequest = shouldShowMicPermissionRationale()
+            micPermissionRequestStartedAtMs = SystemClock.elapsedRealtime()
+        }
+        permissionLauncher.launch(toRequest.toTypedArray())
     }
 
     private fun requestNotificationPermissionOnly() {
@@ -900,7 +1004,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openAppPermissionSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        )
+        runCatching { startActivity(intent) }
+    }
+
     companion object {
         private const val STATE_MANUAL_EXPANDED = "manual_expanded"
+        private const val STATE_AUTO_PROMPTED_PERMISSIONS = "auto_prompted_permissions"
+        private const val STATE_PENDING_CONNECT_AFTER_PERMISSION = "pending_connect_after_permission"
     }
 }

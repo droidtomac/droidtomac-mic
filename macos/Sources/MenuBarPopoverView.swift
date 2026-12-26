@@ -122,6 +122,18 @@ struct MenuBarPopoverView: View {
         .padding(.vertical, 16)
         .frame(width: 296, alignment: .top)
         .fixedSize(horizontal: true, vertical: true)
+        .animation(nil, value: isDetailsExpanded)
+        .animation(nil, value: bridge.isBlackHoleMissing)
+        .animation(nil, value: bridge.isNonBlackHoleSelected)
+        .animation(nil, value: bridge.errorMessage)
+        .animation(nil, value: bridge.isRunning)
+        .animation(nil, value: shouldShowInputSwitchCue)
+        // Pin content strictly to the top edge even during the transient layout
+        // pass before NSPopover updates NSHostingView's bounds height (both when
+        // expanding where boundsH < idealH and collapsing where boundsH > idealH).
+        // Without minHeight: 0 + maxHeight: .infinity, NSHostingView centers the
+        // fixed-size VStack vertically by (boundsH - idealH) / 2, making controls jump.
+        .frame(minWidth: 296, maxWidth: 296, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .background(obsidianSurface)
         .preferredColorScheme(.dark)
     }
@@ -193,7 +205,7 @@ struct MenuBarPopoverView: View {
                 .accessibilityHidden(!(bridge.isConnected || isSetupReady))
 
                 Button {
-                    isDetailsExpanded.toggle()
+                    toggleDetails()
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .semibold))
@@ -460,7 +472,7 @@ struct MenuBarPopoverView: View {
             Spacer(minLength: 4)
 
             Button {
-                isDetailsExpanded.toggle()
+                toggleDetails()
             } label: {
                 Text(l10n.string("action.details"))
                     .font(.system(size: 12, weight: .medium))
@@ -811,6 +823,14 @@ struct MenuBarPopoverView: View {
         }
     }
 
+    private func toggleDetails() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isDetailsExpanded.toggle()
+        }
+    }
+
     private func openMacSoundSettings() {
         let primary = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")
         let fallback = URL(string: "x-apple.systempreferences:com.apple.preference.sound")
@@ -856,8 +876,6 @@ private struct ObsidianPressButtonStyle: ButtonStyle {
                 .contentShape(hitShape)
                 .opacity(configuration.isPressed ? 0.80 : 1.0)
                 .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-                .animation(.easeOut(duration: 0.12), value: isHovering)
                 .onHover { hovering in
                     isHovering = hovering
                 }

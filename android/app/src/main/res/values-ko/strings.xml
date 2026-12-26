@@ -39,9 +39,6 @@
     <string name="setup_state_available">연결 가능</string>
     <string name="setup_state_not_found">미감지</string>
 
-    <string name="permission_banner_text">오디오를 전송하려면 마이크 권한이 필요합니다.</string>
-    <string name="permission_grant_button">권한 허용</string>
-
     <string name="section_discovered_macs">연결할 Mac</string>
     <string name="discovery_scanning">같은 Wi-Fi의 Mac 찾는 중…</string>
     <string name="discovery_empty">Mac에서 DroidToMac Mic 앱을 열면 자동으로 나타납니다.</string>

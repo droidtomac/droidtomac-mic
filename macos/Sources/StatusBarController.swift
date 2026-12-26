@@ -26,7 +26,10 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func configurePopover() {
         popover.behavior = .transient
-        popover.animates = true
+        // Disable AppKit popover resize animation so expanding/collapsing Details
+        // resizes instantaneously in lockstep with SwiftUI's preferredContentSize
+        // without vertical drift or content/window desynchronization.
+        popover.animates = false
         popover.appearance = NSAppearance(named: .darkAqua)
         popover.delegate = self
         let hostingController = NSHostingController(
