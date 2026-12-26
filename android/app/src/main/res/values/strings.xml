@@ -3,8 +3,11 @@
     <string name="app_name">DroidToMac Mic</string>
 
     <string name="mac_selector_searching">Finding Mac…</string>
+    <string name="mac_selector_choose_fmt">Select Mac (%1$d)</string>
+    <string name="mac_selector_others_fmt">+%1$d</string>
     <string name="mac_selector_cd">Select Mac or open settings</string>
     <string name="mac_selected_cd">Selected</string>
+    <string name="mac_trusted_cd">Trusted Mac</string>
     <string name="equalizer_cd">Live microphone audio level</string>
 
     <string name="kicker_standby">STANDBY</string>
@@ -54,6 +57,12 @@
     <string name="action_end">End</string>
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_forget_mac">Forget</string>
+
+    <string name="pin_dialog_title">Enter Code</string>
+    <string name="pin_input_cd">4-digit pairing code</string>
+    <string name="pin_error_invalid">Incorrect code</string>
 
     <string name="label_packets_sent">Packets</string>
     <string name="label_send_errors">Errors</string>
@@ -88,6 +97,10 @@
     <string name="error_native_network">Network error — check that both devices are on the same Wi-Fi</string>
     <string name="error_native_internal">Internal audio engine error</string>
     <string name="error_native_unknown_fmt">Unexpected error (%1$d)</string>
+    <string name="error_pairing_cancelled">Pairing cancelled on Mac</string>
+    <string name="error_pairing_too_many_attempts">Too many incorrect attempts</string>
+    <string name="error_pairing_timed_out">Pairing timed out</string>
+    <string name="error_pairing_revoked">Disconnected by Mac</string>
     <string name="error_mic_open_failed">Could not open the microphone.</string>
     <string name="error_mic_open_failed_fmt">Could not open microphone: %1$s</string>
     <string name="error_audio_read_fmt">Microphone read error (%1$d)</string>

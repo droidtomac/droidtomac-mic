@@ -13,6 +13,17 @@ object NativeContract {
     const val ERR_NOT_CONNECTED = -3
     const val ERR_NETWORK = -4
     const val ERR_INTERNAL = -5
+    const val ERR_REVOKED = -6
+
+    const val PAIR_STATUS_WAITING = 0
+    const val PAIR_STATUS_PIN_REQUIRED = 1
+    const val PAIR_STATUS_APPROVED = 2
+    const val PAIR_STATUS_PIN_INVALID = 3
+    const val PAIR_STATUS_REJECTED_CANCELLED = 4
+    const val PAIR_STATUS_REJECTED_TOO_MANY_ATTEMPTS = 5
+    const val PAIR_STATUS_TIMED_OUT = 6
+    const val PAIR_STATUS_REVOKED = 7
+    const val PAIR_POLL_STRINGS_LEN = 2
 
     const val STATS_ARRAY_LEN = 5
     const val STAT_CONNECTED = 0
@@ -30,6 +41,7 @@ object NativeContract {
         ERR_NOT_CONNECTED -> "Sender is not connected"
         ERR_NETWORK -> "Network error (DNS resolve, UDP bind, or send failed)"
         ERR_INTERNAL -> "Internal JNI error"
+        ERR_REVOKED -> "Device trust was revoked by Mac"
         else -> if (code >= 0) "OK" else "Native error ($code)"
     }
 }
@@ -40,6 +52,16 @@ object NativeContract {
 interface SenderBridge : Closeable {
     val isOpen: Boolean
     fun connect(host: String, port: Int, sampleRate: Int = NativeContract.DEFAULT_SAMPLE_RATE): Int
+    fun startPairing(
+        host: String,
+        port: Int,
+        sampleRate: Int = NativeContract.DEFAULT_SAMPLE_RATE,
+        clientIdHex: String,
+        deviceName: String,
+        savedTokenHex: String,
+    ): Int
+    fun submitPairPin(pinCode: String): Int
+    fun pollPairing(outStrings: Array<String>): Int
     fun disconnect()
     fun setMuted(muted: Boolean)
     fun sendPcm16(pcm: ShortArray, sampleCount: Int): Int
@@ -55,6 +77,17 @@ interface NativeOps {
     fun create(): Long
     fun destroy(handle: Long)
     fun connect(handle: Long, host: String, port: Int, sampleRate: Int): Int
+    fun startPairing(
+        handle: Long,
+        host: String,
+        port: Int,
+        sampleRate: Int,
+        clientIdHex: String,
+        deviceName: String,
+        savedTokenHex: String,
+    ): Int
+    fun submitPairPin(handle: Long, pinCode: String): Int
+    fun pollPairing(handle: Long, outStrings: Array<String>): Int
     fun disconnect(handle: Long)
     fun setMuted(handle: Long, muted: Boolean)
     fun sendPcm16(handle: Long, pcm: ShortArray, sampleCount: Int): Int
@@ -67,6 +100,27 @@ object JniNativeOps : NativeOps {
     override fun destroy(handle: Long) = DroidToMacNative.nativeDestroy(handle)
     override fun connect(handle: Long, host: String, port: Int, sampleRate: Int): Int =
         DroidToMacNative.nativeConnect(handle, host, port, sampleRate)
+    override fun startPairing(
+        handle: Long,
+        host: String,
+        port: Int,
+        sampleRate: Int,
+        clientIdHex: String,
+        deviceName: String,
+        savedTokenHex: String,
+    ): Int = DroidToMacNative.nativeStartPairing(
+        handle,
+        host,
+        port,
+        sampleRate,
+        clientIdHex,
+        deviceName,
+        savedTokenHex,
+    )
+    override fun submitPairPin(handle: Long, pinCode: String): Int =
+        DroidToMacNative.nativeSubmitPairPin(handle, pinCode)
+    override fun pollPairing(handle: Long, outStrings: Array<String>): Int =
+        DroidToMacNative.nativePollPairing(handle, outStrings)
     override fun disconnect(handle: Long) = DroidToMacNative.nativeDisconnect(handle)
     override fun setMuted(handle: Long, muted: Boolean) = DroidToMacNative.nativeSetMuted(handle, muted)
     override fun sendPcm16(handle: Long, pcm: ShortArray, sampleCount: Int): Int =
@@ -94,6 +148,31 @@ class ManagedSenderBridge(
         val h = handleRef.get()
         if (h == 0L) return NativeContract.ERR_INVALID_HANDLE
         return ops.connect(h, host, port, sampleRate)
+    }
+
+    override fun startPairing(
+        host: String,
+        port: Int,
+        sampleRate: Int,
+        clientIdHex: String,
+        deviceName: String,
+        savedTokenHex: String,
+    ): Int {
+        val h = handleRef.get()
+        if (h == 0L) return NativeContract.ERR_INVALID_HANDLE
+        return ops.startPairing(h, host, port, sampleRate, clientIdHex, deviceName, savedTokenHex)
+    }
+
+    override fun submitPairPin(pinCode: String): Int {
+        val h = handleRef.get()
+        if (h == 0L) return NativeContract.ERR_INVALID_HANDLE
+        return ops.submitPairPin(h, pinCode)
+    }
+
+    override fun pollPairing(outStrings: Array<String>): Int {
+        val h = handleRef.get()
+        if (h == 0L) return NativeContract.ERR_INVALID_HANDLE
+        return ops.pollPairing(h, outStrings)
     }
 
     override fun disconnect() {

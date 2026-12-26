@@ -17,13 +17,54 @@ object DroidToMacNative {
     external fun nativeDestroy(handle: Long)
 
     /**
-     * Connect UDP sender to host:port at sampleRate Hz (pass 48000 or 0 for default 48 kHz).
-     * Automatically transmits an initial Heartbeat packet.
-     * @return 0 on success, negative error code on failure.
+     * Legacy unauthenticated UDP connect (kept for backwards compatibility).
+     * Prefer nativeStartPairing + nativePollPairing + nativeSubmitPairPin for all
+     * macOS receiver connections.
      */
     external fun nativeConnect(handle: Long, host: String, port: Int, sampleRate: Int): Int
 
-    /** Send Disconnect control packets and close the UDP socket. */
+    /**
+     * Initiate trusted pairing or fast reconnect with a Mac receiver at host:port.
+     * Audio transmission via nativeSendPcm16() is strictly blocked until nativePollPairing()
+     * returns PAIR_STATUS_APPROVED (2).
+     *
+     * @param sampleRate 48000 (or 0 for default 48 kHz)
+     * @param clientIdHex 32-char lowercase hex UUID persisted once per Android install (non-zero)
+     * @param deviceName UTF-8 display name (e.g. "Galaxy S26 Ultra", truncated safely to <= 64 bytes)
+     * @param savedTokenHex "" or 32 zeros on first-time connect, or 32-char hex token saved for this Mac
+     * @return 0 on success (initial PairRequest transmitted), negative error code on failure.
+     */
+    external fun nativeStartPairing(
+        handle: Long,
+        host: String,
+        port: Int,
+        sampleRate: Int,
+        clientIdHex: String,
+        deviceName: String,
+        savedTokenHex: String,
+    ): Int
+
+    /**
+     * Submit the 4-digit ASCII PIN code shown on the Mac screen.
+     * Call after nativePollPairing() returns PIN_REQUIRED (1) or PIN_INVALID (3).
+     *
+     * @param pinCode exactly 4 ASCII digits ("0000".."9999")
+     * @return 0 on success, negative error code on invalid PIN or wrong state.
+     */
+    external fun nativeSubmitPairPin(handle: Long, pinCode: String): Int
+
+    /**
+     * Non-blocking poll of pairing progress and mid-stream revocation.
+     * Drains UDP replies from Mac and retransmits PairRequest every ~600 ms while waiting.
+     *
+     * @param outStrings caller-supplied Array<String> of length >= 2:
+     *   - On PIN_REQUIRED (1) or PIN_INVALID (3): outStrings[0] = remaining attempts (e.g. "5")
+     *   - On APPROVED (2): outStrings[0] = macIdHex (32 hex), outStrings[1] = authTokenHex (32 hex)
+     * @return status code 0..7, or negative error code.
+     */
+    external fun nativePollPairing(handle: Long, outStrings: Array<String>): Int
+
+    /** Send Disconnect control packets (if authorized) and close the UDP socket. */
     external fun nativeDisconnect(handle: Long)
 
     /**

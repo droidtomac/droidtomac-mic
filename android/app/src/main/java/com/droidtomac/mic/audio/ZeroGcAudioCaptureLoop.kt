@@ -126,6 +126,7 @@ class ZeroGcAudioCaptureLoop(
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
     },
     private val onStats: TelemetryListener? = null,
+    private val onRevoked: (() -> Unit)? = null,
     private val onFatalError: ((StreamingError) -> Unit)? = null,
 ) {
     private val running = AtomicBoolean(false)
@@ -147,7 +148,7 @@ class ZeroGcAudioCaptureLoop(
         setUrgentThreadPriority()
 
         var lastStatsMs = 0L
-        var lastPacketOrHeartbeatMs = clockMs()
+        var lastHeartbeatMs = clockMs()
         var consecutiveErrors = 0
 
         try {
@@ -159,28 +160,34 @@ class ZeroGcAudioCaptureLoop(
                 if (readCount > 0) {
                     consecutiveErrors = 0
                     val sent = sender.sendPcm16(pcmBuffer, readCount)
-                    if (sent >= 0) {
-                        lastPacketOrHeartbeatMs = nowMs
+                    if (sent == NativeContract.ERR_REVOKED) {
+                        notifyRevoked()
+                        break
                     } else if (sent == NativeContract.ERR_NOT_CONNECTED ||
                         sent == NativeContract.ERR_INVALID_HANDLE
                     ) {
                         break
                     }
-                } else if (readCount == 0) {
-                    // Audio capture momentarily idle — keep session alive with 500 ms heartbeat.
-                    if (nowMs - lastPacketOrHeartbeatMs >= heartbeatIntervalMs) {
-                        sender.sendHeartbeat()
-                        lastPacketOrHeartbeatMs = nowMs
-                    }
-                } else {
+                } else if (readCount < 0) {
                     // Negative AudioRecord error code.
                     consecutiveErrors += 1
-                    if (nowMs - lastPacketOrHeartbeatMs >= heartbeatIntervalMs) {
-                        sender.sendHeartbeat()
-                        lastPacketOrHeartbeatMs = nowMs
-                    }
                     if (consecutiveErrors >= MAX_CONSECUTIVE_READ_ERRORS) {
                         onFatalError?.invoke(StreamingError.AudioCaptureReadError(readCount))
+                        break
+                    }
+                }
+
+                // Periodic zero-GC heartbeat also drains control packets to detect mid-stream
+                // Mac revocation within ~500 ms even while audio is continuously streaming.
+                if (nowMs - lastHeartbeatMs >= heartbeatIntervalMs) {
+                    val hbResult = sender.sendHeartbeat()
+                    lastHeartbeatMs = nowMs
+                    if (hbResult == NativeContract.ERR_REVOKED) {
+                        notifyRevoked()
+                        break
+                    } else if (hbResult == NativeContract.ERR_NOT_CONNECTED ||
+                        hbResult == NativeContract.ERR_INVALID_HANDLE
+                    ) {
                         break
                     }
                 }
@@ -205,6 +212,15 @@ class ZeroGcAudioCaptureLoop(
         } finally {
             running.set(false)
             runCatching { audioSource.stopAndRelease() }
+        }
+    }
+
+    private fun notifyRevoked() {
+        val revokedCallback = onRevoked
+        if (revokedCallback != null) {
+            revokedCallback.invoke()
+        } else {
+            onFatalError?.invoke(StreamingError.PairingRevoked)
         }
     }
 

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_pin_dialog"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="28dp"
+    android:paddingBottom="20dp">
+
+    <TextView
+        android:id="@+id/textPinTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:letterSpacing="-0.02"
+        android:maxLines="1"
+        android:text="@string/pin_dialog_title"
+        android:textColor="@color/ink_primary"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/textPinMacName"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/ink_secondary"
+        android:textSize="13sp" />
+
+    <!-- 4 Crisp Digit Boxes backed by a single numeric input for seamless typing, backspace, and paste -->
+    <FrameLayout
+        android:id="@+id/layoutPinBoxesContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="64dp"
+        android:layout_marginTop="24dp"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/textPinDigit0"
+                android:layout_width="56dp"
+                android:layout_height="64dp"
+                android:background="@drawable/bg_pin_box_active"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:textColor="@color/ink_primary"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/textPinDigit1"
+                android:layout_width="56dp"
+                android:layout_height="64dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_pin_box_idle"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:textColor="@color/ink_primary"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/textPinDigit2"
+                android:layout_width="56dp"
+                android:layout_height="64dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_pin_box_idle"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:textColor="@color/ink_primary"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/textPinDigit3"
+                android:layout_width="56dp"
+                android:layout_height="64dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_pin_box_idle"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:textColor="@color/ink_primary"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <EditText
+            android:id="@+id/editPinCode"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:autofillHints=""
+            android:background="@null"
+            android:contentDescription="@string/pin_input_cd"
+            android:cursorVisible="false"
+            android:digits="0123456789"
+            android:imeOptions="actionDone|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:longClickable="true"
+            android:maxLines="1"
+            android:textColor="@android:color/transparent"
+            android:textColorHighlight="@android:color/transparent"
+            android:textColorHint="@android:color/transparent"
+            android:textSize="1sp" />
+    </FrameLayout>
+
+    <!-- Reserved 1-line error slot (invisible until PIN_INVALID; zero layout jump) -->
+    <TextView
+        android:id="@+id/textPinError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="20dp"
+        android:textColor="@color/status_error_text"
+        android:textSize="13sp"
+        android:visibility="invisible" />
+
+    <TextView
+        android:id="@+id/buttonPinCancel"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_ripple_pill_subtle"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:minWidth="120dp"
+        android:paddingHorizontal="24dp"
+        android:text="@string/action_cancel"
+        android:textColor="@color/ink_secondary"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+</LinearLayout>

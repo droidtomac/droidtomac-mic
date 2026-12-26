@@ -9,20 +9,27 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDialog
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -34,12 +41,16 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.droidtomac.mic.R
 import com.droidtomac.mic.databinding.ActivityMainBinding
+import com.droidtomac.mic.databinding.DialogPairPinBinding
 import com.droidtomac.mic.databinding.SheetMacSettingsBinding
 import com.droidtomac.mic.discovery.MdnsMacDiscovery
 import com.droidtomac.mic.model.ConnectionState
 import com.droidtomac.mic.model.DiscoveredMac
 import com.droidtomac.mic.model.EndpointValidator
 import com.droidtomac.mic.model.MacEndpointResolver
+import com.droidtomac.mic.model.MacSelectorDisplay
+import com.droidtomac.mic.model.PinError
+import com.droidtomac.mic.model.PinInputHelper
 import com.droidtomac.mic.model.StreamingError
 import com.droidtomac.mic.model.StreamingSnapshot
 import com.droidtomac.mic.network.WifiStatusMonitor
@@ -68,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var currentPort: String = ""
     private var isManualEndpoint: Boolean = false
     private var selectedMacLabel: String = ""
+    private var selectedMacIdHex: String? = null
     private var currentReadinessBanner: ReadinessBanner = ReadinessBanner.NONE
     private var suppressEndpointEditCallback = false
     private var pendingConnectAfterPermission = false
@@ -78,9 +90,18 @@ class MainActivity : AppCompatActivity() {
 
     private var lastMuteButtonActive: Boolean? = null
     private var muteButtonAnimator: ValueAnimator? = null
+    private var lastRenderedConnectionState: ConnectionState? = null
 
     private var activeSheetDialog: BottomSheetDialog? = null
     private var activeSheetBinding: SheetMacSettingsBinding? = null
+
+    private var activePinDialog: AppCompatDialog? = null
+    private var activePinBinding: DialogPairPinBinding? = null
+    private var isDismissingPinDialogProgrammatically = false
+    private var suppressPinTextCallback = false
+    private var pinBoxErrorHighlight = false
+    private var lastHandledPinInvalidNonce = 0
+    private var lastSubmittedPin = ""
 
     private val statusDotDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL }
     private val statusGlowDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL }
@@ -161,9 +182,11 @@ class MainActivity : AppCompatActivity() {
         currentPort = saved.port
         isManualEndpoint = saved.isManual
 
-        macAdapter = DiscoveredMacAdapter { mac ->
-            onMacSelected(mac)
-        }
+        macAdapter = DiscoveredMacAdapter(
+            isTrustedMac = { mac -> endpointPreferences.isTrustedMac(mac.macIdHex, mac.host) },
+            onForgetTrustedMac = { mac -> forgetTrustedMac(mac) },
+            onSelectMac = { mac -> onMacSelected(mac) },
+        )
         macAdapter.setSelectedEndpoint(currentHost, currentPort)
 
         binding.statusDot.background = statusDotDrawable
@@ -204,6 +227,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         muteButtonAnimator?.cancel()
         muteButtonAnimator = null
+        dismissPinDialogProgrammatically()
         activeSheetDialog?.dismiss()
         activeSheetDialog = null
         activeSheetBinding = null
@@ -243,9 +267,23 @@ class MainActivity : AppCompatActivity() {
 
         binding.buttonConnectToggle.setOnClickListener {
             val current = DroidToMacStateRepository.state.value
-            if (current.isStreamingOrConnecting) {
+            if (current.isPairing) {
+                DroidToMacService.cancelPairing(this)
+            } else if (current.isStreamingOrConnecting) {
                 DroidToMacService.stopStreaming(this)
             } else {
+                val shouldPromptMac = MacEndpointResolver.shouldPromptMacSelection(
+                    rawHost = currentHost,
+                    rawPort = currentPort,
+                    isManualEndpoint = isManualEndpoint,
+                    discoveredMacs = macDiscovery.discoveredMacs.value,
+                    currentMacIdHex = selectedMacIdHex,
+                    isTrusted = { mac -> endpointPreferences.isTrustedMac(mac.macIdHex, mac.host) },
+                )
+                if (shouldPromptMac) {
+                    showMacSettingsSheet(expandManual = false)
+                    return@setOnClickListener
+                }
                 when (
                     MicPermissionPolicy.decideStartMicTapAction(
                         hasMicPermission = hasMicPermission(),
@@ -407,6 +445,7 @@ class MainActivity : AppCompatActivity() {
                 currentHost = editable?.toString().orEmpty()
                 isManualEndpoint = currentHost.trim().isNotEmpty()
                 selectedMacLabel = ""
+                selectedMacIdHex = null
                 persistManualInputs()
                 val snapshot = DroidToMacStateRepository.state.value
                 renderStreamingState(snapshot)
@@ -418,6 +457,7 @@ class MainActivity : AppCompatActivity() {
                 currentPort = editable?.toString().orEmpty()
                 isManualEndpoint = currentHost.trim().isNotEmpty()
                 selectedMacLabel = ""
+                selectedMacIdHex = null
                 persistManualInputs()
                 val snapshot = DroidToMacStateRepository.state.value
                 renderStreamingState(snapshot)
@@ -520,6 +560,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun forgetTrustedMac(mac: DiscoveredMac) {
+        if (DroidToMacStateRepository.state.value.isStreamingOrConnecting) return
+        endpointPreferences.removeTrustedMacMatching(mac.macIdHex, mac.host)
+        macAdapter.refreshTrustBadges()
+        renderStreamingState(DroidToMacStateRepository.state.value)
+    }
+
     private fun onMacSelected(mac: DiscoveredMac) {
         if (DroidToMacStateRepository.state.value.isStreamingOrConnecting) {
             return
@@ -540,19 +587,46 @@ class MainActivity : AppCompatActivity() {
             currentHost = currentHost,
             currentPort = currentPort,
             discoveredMacs = macs,
-        ) ?: return
+            currentMacIdHex = selectedMacIdHex,
+            isManualEndpoint = isManualEndpoint,
+            isTrusted = { mac -> endpointPreferences.isTrustedMac(mac.macIdHex, mac.host) },
+        )
 
-        applySelectedMac(candidate)
-
-        if (currentSnapshot.connectionState == ConnectionState.ERROR &&
-            currentSnapshot.error == StreamingError.InvalidEndpoint
-        ) {
-            DroidToMacStateRepository.setDisconnected(error = null)
+        if (candidate != null) {
+            applySelectedMac(candidate)
+            if (currentSnapshot.connectionState == ConnectionState.ERROR &&
+                currentSnapshot.error == StreamingError.InvalidEndpoint
+            ) {
+                DroidToMacStateRepository.setDisconnected(error = null)
+            }
+        } else if (!isManualEndpoint && macs.size >= 2 && currentHost.isNotBlank()) {
+            // Clear stale cached non-manual host that no longer matches any discovered Mac
+            // so the user cleanly sees "Select Mac (N)" and picks their Mac explicitly.
+            clearDiscoveredSelection()
         }
+    }
+
+    private fun clearDiscoveredSelection() {
+        selectedMacLabel = ""
+        selectedMacIdHex = null
+        currentHost = ""
+        currentPort = ""
+        activeSheetBinding?.let { sheet ->
+            suppressEndpointEditCallback = true
+            if (sheet.editHost.text?.toString().orEmpty().isNotEmpty()) {
+                sheet.editHost.setText("")
+            }
+            if (sheet.editPort.text?.toString().orEmpty().isNotEmpty()) {
+                sheet.editPort.setText("")
+            }
+            suppressEndpointEditCallback = false
+        }
+        persistManualInputs()
     }
 
     private fun applySelectedMac(mac: DiscoveredMac) {
         selectedMacLabel = mac.displayName
+        selectedMacIdHex = mac.macIdHex
         isManualEndpoint = false
         val targetHost = mac.host
         val targetPort = mac.port.toString()
@@ -641,11 +715,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connectFromInputs() {
+        val discovered = macDiscovery.discoveredMacs.value
+        val isTrusted: (DiscoveredMac) -> Boolean = { mac ->
+            endpointPreferences.isTrustedMac(mac.macIdHex, mac.host)
+        }
+
+        if (MacEndpointResolver.shouldPromptMacSelection(
+                rawHost = currentHost,
+                rawPort = currentPort,
+                isManualEndpoint = isManualEndpoint,
+                discoveredMacs = discovered,
+                currentMacIdHex = selectedMacIdHex,
+                isTrusted = isTrusted,
+            )
+        ) {
+            showMacSettingsSheet(expandManual = false)
+            return
+        }
+
         val resolved = MacEndpointResolver.resolveConnectTarget(
             rawHost = currentHost,
             rawPort = currentPort,
             currentLabel = selectedMacLabel,
-            discoveredMacs = macDiscovery.discoveredMacs.value,
+            discoveredMacs = discovered,
+            currentMacIdHex = selectedMacIdHex,
+            isManualEndpoint = isManualEndpoint,
+            isTrusted = isTrusted,
         )
         if (resolved == null) {
             DroidToMacStateRepository.setError(StreamingError.InvalidEndpoint)
@@ -656,6 +751,7 @@ class MainActivity : AppCompatActivity() {
             applySelectedMac(resolved.autoSelectedMac)
         } else {
             selectedMacLabel = resolved.label
+            selectedMacIdHex = resolved.macIdHex
             currentHost = resolved.host
             currentPort = resolved.port.toString()
             persistManualInputs()
@@ -665,30 +761,8 @@ class MainActivity : AppCompatActivity() {
             host = resolved.host,
             port = resolved.port,
             label = resolved.label,
+            macIdHex = resolved.macIdHex,
         )
-    }
-
-    private fun resolveTargetName(snapshot: StreamingSnapshot): String? {
-        if (snapshot.isStreamingOrConnecting) {
-            return snapshot.targetLabel.ifBlank {
-                snapshot.targetHost.ifBlank { null }
-            }
-        }
-        if (selectedMacLabel.isNotBlank()) return selectedMacLabel
-        val trimmedHost = currentHost.trim()
-        val trimmedPort = currentPort.trim()
-        val discovered = macDiscovery.discoveredMacs.value
-        val matched = discovered.firstOrNull {
-            it.host.equals(trimmedHost, ignoreCase = true) &&
-                (trimmedPort.isEmpty() || it.port.toString() == trimmedPort)
-        }
-        if (matched != null) return matched.displayName
-        if (isManualEndpoint && trimmedHost.isNotEmpty() &&
-            EndpointValidator.isValid(trimmedHost, EndpointValidator.parsePort(trimmedPort))
-        ) {
-            return trimmedHost
-        }
-        return discovered.firstOrNull()?.displayName
     }
 
     private fun formatElapsed(startedAtMs: Long): String {
@@ -708,11 +782,12 @@ class MainActivity : AppCompatActivity() {
     ) {
         val isLive = snapshot.connectionState == ConnectionState.CONNECTED && !snapshot.isMuted
         val isMutedLive = snapshot.connectionState == ConnectionState.CONNECTED && snapshot.isMuted
+        val isConnectingOrPairing = snapshot.connectionState == ConnectionState.CONNECTING || snapshot.isPairing
 
         val dotColorRes = when {
             isLive -> R.color.status_live
             isMutedLive -> R.color.status_muted
-            snapshot.connectionState == ConnectionState.CONNECTING -> R.color.status_connecting
+            isConnectingOrPairing -> R.color.status_connecting
             snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
             readiness.readinessBanner != ReadinessBanner.NONE -> R.color.status_warning
             readiness.isFullyReady -> R.color.status_ready
@@ -724,7 +799,7 @@ class MainActivity : AppCompatActivity() {
         val kickerText = when {
             isLive -> getString(R.string.kicker_live_fmt, formatElapsed(snapshot.sessionStartedAtMs))
             isMutedLive -> getString(R.string.kicker_muted_fmt, formatElapsed(snapshot.sessionStartedAtMs))
-            snapshot.connectionState == ConnectionState.CONNECTING -> getString(R.string.kicker_connecting)
+            isConnectingOrPairing -> getString(R.string.kicker_connecting)
             snapshot.connectionState == ConnectionState.ERROR -> getString(R.string.kicker_error)
             readiness.readinessBanner == ReadinessBanner.WIFI_OFF -> getString(R.string.kicker_wifi_off)
             readiness.readinessBanner == ReadinessBanner.MAC_APP_NEEDED -> getString(R.string.kicker_mac_needed)
@@ -734,7 +809,7 @@ class MainActivity : AppCompatActivity() {
         val kickerColorRes = when {
             isLive -> R.color.ink_primary
             isMutedLive -> R.color.ink_secondary
-            snapshot.connectionState == ConnectionState.CONNECTING -> R.color.status_connecting
+            isConnectingOrPairing -> R.color.status_connecting
             snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
             readiness.readinessBanner != ReadinessBanner.NONE -> R.color.status_warning
             readiness.isFullyReady -> R.color.ink_secondary
@@ -748,18 +823,54 @@ class MainActivity : AppCompatActivity() {
         val readiness = evaluateReadiness(snapshot)
         currentReadinessBanner = readiness.readinessBanner
 
+        if (lastRenderedConnectionState != snapshot.connectionState) {
+            lastRenderedConnectionState = snapshot.connectionState
+            macAdapter.refreshTrustBadges()
+        }
+        macAdapter.setActionsLocked(snapshot.isStreamingOrConnecting)
+
         // 1. Top-right Mac Selector
-        val targetName = resolveTargetName(snapshot)
-        if (targetName != null) {
-            binding.textMacSelector.text = targetName
-            binding.textMacSelector.setTextColor(ContextCompat.getColor(this, R.color.ink_primary))
-            binding.iconMacChevron.imageTintList =
-                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ink_secondary))
-        } else {
-            binding.textMacSelector.setText(R.string.mac_selector_searching)
-            binding.textMacSelector.setTextColor(ContextCompat.getColor(this, R.color.ink_secondary))
-            binding.iconMacChevron.imageTintList =
-                ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ink_tertiary))
+        val selectorDisplay = MacEndpointResolver.resolveSelectorDisplay(
+            snapshot = snapshot,
+            currentHost = currentHost,
+            currentPort = currentPort,
+            selectedMacLabel = selectedMacLabel,
+            currentMacIdHex = selectedMacIdHex,
+            isManualEndpoint = isManualEndpoint,
+            discoveredMacs = macDiscovery.discoveredMacs.value,
+        )
+        when (selectorDisplay) {
+            is MacSelectorDisplay.Selected -> {
+                binding.textMacSelector.text = selectorDisplay.name
+                binding.textMacSelector.setTextColor(ContextCompat.getColor(this, R.color.ink_primary))
+                if (selectorDisplay.otherCount > 0) {
+                    binding.textMacSelectorSuffix.visibility = View.VISIBLE
+                    binding.textMacSelectorSuffix.text =
+                        getString(R.string.mac_selector_others_fmt, selectorDisplay.otherCount)
+                    binding.textMacSelectorSuffix.setTextColor(
+                        ContextCompat.getColor(this, R.color.ink_secondary),
+                    )
+                } else {
+                    binding.textMacSelectorSuffix.visibility = View.GONE
+                }
+                binding.iconMacChevron.imageTintList =
+                    ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ink_secondary))
+            }
+            is MacSelectorDisplay.SelectPrompt -> {
+                binding.textMacSelector.text =
+                    getString(R.string.mac_selector_choose_fmt, selectorDisplay.count)
+                val amberColor = ContextCompat.getColor(this, R.color.status_warning)
+                binding.textMacSelector.setTextColor(amberColor)
+                binding.textMacSelectorSuffix.visibility = View.GONE
+                binding.iconMacChevron.imageTintList = ColorStateList.valueOf(amberColor)
+            }
+            MacSelectorDisplay.Searching -> {
+                binding.textMacSelector.setText(R.string.mac_selector_searching)
+                binding.textMacSelector.setTextColor(ContextCompat.getColor(this, R.color.ink_secondary))
+                binding.textMacSelectorSuffix.visibility = View.GONE
+                binding.iconMacChevron.imageTintList =
+                    ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ink_tertiary))
+            }
         }
 
         // 2. Hero Kicker + Giant Bold Headline
@@ -771,7 +882,10 @@ class MainActivity : AppCompatActivity() {
                 ReadinessBanner.MAC_APP_NEEDED -> R.string.headline_waiting_for_mac
                 ReadinessBanner.NONE -> R.string.headline_ready
             }
-            ConnectionState.CONNECTING -> R.string.headline_connecting
+            ConnectionState.PAIRING_REQUESTING,
+            ConnectionState.PAIRING_PIN_REQUIRED,
+            ConnectionState.CONNECTING,
+            -> R.string.headline_connecting
             ConnectionState.CONNECTED ->
                 if (snapshot.isMuted) R.string.headline_muted else R.string.headline_on_air
             ConnectionState.ERROR -> R.string.headline_error
@@ -841,8 +955,10 @@ class MainActivity : AppCompatActivity() {
             binding.buttonConnectToggle.rippleColor = rippleOnLight
         }
 
-        updateMuteButtonPresence(active = active)
-        binding.buttonMuteToggle.isEnabled = active
+        val canMute = snapshot.connectionState == ConnectionState.CONNECTED ||
+            snapshot.connectionState == ConnectionState.CONNECTING
+        updateMuteButtonPresence(active = canMute)
+        binding.buttonMuteToggle.isEnabled = canMute
         if (snapshot.isMuted) {
             val whiteFill = ContextCompat.getColor(this, R.color.ink_primary)
             val obsidianInk = ContextCompat.getColor(this, R.color.ink_on_light)
@@ -859,6 +975,187 @@ class MainActivity : AppCompatActivity() {
             binding.buttonMuteToggle.iconTint = ColorStateList.valueOf(whiteInk)
             binding.buttonMuteToggle.rippleColor = rippleOnDark
             binding.buttonMuteToggle.contentDescription = getString(R.string.action_mute)
+        }
+
+        // 6. Concept C 4-Digit PIN Dialog Sync
+        syncPinDialog(snapshot)
+    }
+
+    private fun syncPinDialog(snapshot: StreamingSnapshot) {
+        if (snapshot.connectionState != ConnectionState.PAIRING_PIN_REQUIRED) {
+            lastHandledPinInvalidNonce = 0
+            lastSubmittedPin = ""
+            pinBoxErrorHighlight = false
+            dismissPinDialogProgrammatically()
+            return
+        }
+
+        if (activePinDialog?.isShowing != true) {
+            showPinDialog(snapshot)
+        }
+
+        val pinBinding = activePinBinding ?: return
+        val macName = snapshot.pendingPinMacName.ifBlank {
+            snapshot.targetLabel.ifBlank { snapshot.targetHost }
+        }
+        pinBinding.textPinMacName.text = macName
+
+        if (snapshot.pinError == PinError.INVALID_CODE) {
+            pinBinding.textPinError.setText(R.string.pin_error_invalid)
+            pinBinding.textPinError.visibility = View.VISIBLE
+        } else {
+            pinBinding.textPinError.text = ""
+            pinBinding.textPinError.visibility = View.INVISIBLE
+        }
+
+        if (snapshot.pinInvalidNonce > lastHandledPinInvalidNonce) {
+            lastHandledPinInvalidNonce = snapshot.pinInvalidNonce
+            lastSubmittedPin = ""
+            pinBoxErrorHighlight = true
+            suppressPinTextCallback = true
+            pinBinding.editPinCode.setText("")
+            suppressPinTextCallback = false
+            renderPinBoxes(pinBinding, "", showError = true)
+            focusPinInputAndShowKeyboard(pinBinding)
+        } else {
+            val currentDigits = PinInputHelper.sanitize(pinBinding.editPinCode.text?.toString().orEmpty())
+            renderPinBoxes(pinBinding, currentDigits, showError = pinBoxErrorHighlight)
+        }
+    }
+
+    private fun showPinDialog(snapshot: StreamingSnapshot) {
+        dismissPinDialogProgrammatically()
+        activeSheetDialog?.dismiss()
+
+        val dialog = AppCompatDialog(this)
+        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
+        val pinBinding = DialogPairPinBinding.inflate(layoutInflater)
+        dialog.setContentView(pinBinding.root)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setCancelable(true)
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.CENTER)
+            setDimAmount(0.68f)
+            setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            )
+            val horizontalMarginPx = (24f * resources.displayMetrics.density).roundToInt()
+            val maxCardWidthPx = (340f * resources.displayMetrics.density).roundToInt()
+            val targetWidth = minOf(
+                resources.displayMetrics.widthPixels - (horizontalMarginPx * 2),
+                maxCardWidthPx,
+            ).coerceAtLeast(ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        lastSubmittedPin = ""
+        pinBoxErrorHighlight = false
+        lastHandledPinInvalidNonce = snapshot.pinInvalidNonce
+
+        pinBinding.textPinMacName.text = snapshot.pendingPinMacName.ifBlank {
+            snapshot.targetLabel.ifBlank { snapshot.targetHost }
+        }
+        renderPinBoxes(pinBinding, "", showError = false)
+
+        pinBinding.layoutPinBoxesContainer.setOnClickListener {
+            focusPinInputAndShowKeyboard(pinBinding)
+        }
+
+        pinBinding.editPinCode.doAfterTextChanged { editable ->
+            if (suppressPinTextCallback) return@doAfterTextChanged
+            val raw = editable?.toString().orEmpty()
+            val sanitized = PinInputHelper.sanitize(raw)
+            if (raw != sanitized) {
+                suppressPinTextCallback = true
+                pinBinding.editPinCode.setText(sanitized)
+                pinBinding.editPinCode.setSelection(sanitized.length)
+                suppressPinTextCallback = false
+            }
+
+            if (sanitized.isNotEmpty() && pinBoxErrorHighlight) {
+                pinBoxErrorHighlight = false
+                pinBinding.textPinError.visibility = View.INVISIBLE
+            }
+
+            renderPinBoxes(pinBinding, sanitized, showError = pinBoxErrorHighlight)
+
+            val currentSnapshot = DroidToMacStateRepository.state.value
+            if (PinInputHelper.isComplete(sanitized) &&
+                !currentSnapshot.isPinSubmitting &&
+                sanitized != lastSubmittedPin
+            ) {
+                lastSubmittedPin = sanitized
+                DroidToMacService.submitPairPin(this, sanitized)
+            }
+        }
+
+        pinBinding.buttonPinCancel.setOnClickListener {
+            dismissPinDialogProgrammatically()
+            DroidToMacService.cancelPairing(this)
+        }
+
+        dialog.setOnCancelListener {
+            if (!isDismissingPinDialogProgrammatically) {
+                DroidToMacService.cancelPairing(this)
+            }
+        }
+
+        dialog.setOnDismissListener {
+            if (activePinDialog === dialog) {
+                activePinDialog = null
+                activePinBinding = null
+            }
+        }
+
+        activePinDialog = dialog
+        activePinBinding = pinBinding
+        dialog.show()
+        pinBinding.editPinCode.post {
+            focusPinInputAndShowKeyboard(pinBinding)
+        }
+    }
+
+    private fun dismissPinDialogProgrammatically() {
+        val dialog = activePinDialog ?: return
+        isDismissingPinDialogProgrammatically = true
+        runCatching { dialog.dismiss() }
+        isDismissingPinDialogProgrammatically = false
+        activePinDialog = null
+        activePinBinding = null
+    }
+
+    private fun focusPinInputAndShowKeyboard(pinBinding: DialogPairPinBinding) {
+        val input = pinBinding.editPinCode
+        input.requestFocus()
+        input.setSelection(input.text?.length ?: 0)
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun renderPinBoxes(
+        pinBinding: DialogPairPinBinding,
+        digits: String,
+        showError: Boolean,
+    ) {
+        val boxes = arrayOf(
+            pinBinding.textPinDigit0,
+            pinBinding.textPinDigit1,
+            pinBinding.textPinDigit2,
+            pinBinding.textPinDigit3,
+        )
+        val activeIndex = digits.length.coerceAtMost(boxes.lastIndex)
+        for (i in boxes.indices) {
+            val box = boxes[i]
+            box.text = digits.getOrNull(i)?.toString().orEmpty()
+            val bgRes = when {
+                showError -> R.drawable.bg_pin_box_error
+                i == activeIndex && digits.length < boxes.size -> R.drawable.bg_pin_box_active
+                else -> R.drawable.bg_pin_box_idle
+            }
+            box.setBackgroundResource(bgRes)
         }
     }
 

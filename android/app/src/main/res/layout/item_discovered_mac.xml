@@ -19,15 +19,33 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/textMacName"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/ink_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/textMacName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/ink_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/iconMacTrusted"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginStart="6dp"
+                android:contentDescription="@string/mac_trusted_cd"
+                android:src="@drawable/ic_check"
+                android:visibility="gone"
+                app:tint="@color/status_ready" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/textMacEndpoint"
@@ -40,11 +58,27 @@
             android:textSize="11sp" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/buttonForgetMac"
+        android:layout_width="wrap_content"
+        android:layout_height="32dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_ripple_pill_subtle"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="10dp"
+        android:text="@string/action_forget_mac"
+        android:textColor="@color/ink_tertiary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/iconMacSelected"
         android:layout_width="18dp"
         android:layout_height="18dp"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="8dp"
         android:contentDescription="@string/mac_selected_cd"
         android:src="@drawable/ic_check"
         android:visibility="gone"
