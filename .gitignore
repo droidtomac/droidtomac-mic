@@ -1,13 +1,15 @@
+# Rust
 /target
-/dist
 **/*.rs.bk
 *.pdb
-.DS_Store
 
-# Build artifacts & outputs
+# Build outputs & packages
 /dist
 *.apk
 *.aab
+
+# macOS
+.DS_Store
 
 # Android / Gradle
 /android/.gradle

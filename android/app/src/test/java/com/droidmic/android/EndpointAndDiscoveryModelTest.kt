@@ -75,9 +75,10 @@ class EndpointAndDiscoveryModelTest {
     }
 
     @Test
-    fun matchesMdnsServiceTypeWithOrWithoutTrailingDot() {
+    fun matchesMdnsServiceTypeWithOrWithoutLeadingOrTrailingDot() {
         assertTrue(MdnsMacDiscovery.matchesServiceType("_droidmic._udp."))
         assertTrue(MdnsMacDiscovery.matchesServiceType("_droidmic._udp"))
+        assertTrue(MdnsMacDiscovery.matchesServiceType("._droidmic._udp"))
         assertFalse(MdnsMacDiscovery.matchesServiceType("_http._tcp."))
         assertFalse(MdnsMacDiscovery.matchesServiceType(null))
     }

@@ -274,7 +274,8 @@ class MdnsMacDiscovery(context: Context) {
 
         internal fun matchesServiceType(rawType: String?): Boolean {
             if (rawType.isNullOrBlank()) return false
-            return rawType.trim().trimEnd('.').equals("_droidmic._udp", ignoreCase = true)
+            // Android NsdManager may return "_droidmic._udp.", "_droidmic._udp", or "._droidmic._udp".
+            return rawType.trim().trim('.').equals("_droidmic._udp", ignoreCase = true)
         }
     }
 }
