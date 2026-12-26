@@ -610,13 +610,9 @@ class DroidMicService : Service() {
             setTextViewText(R.id.notif_compact_title, title)
             setTextViewText(R.id.notif_compact_subtitle, subtitle)
             setChronometer(R.id.notif_compact_chronometer, chronometerBase, null, true)
-            setImageViewResource(
-                R.id.notif_compact_accent,
-                if (isLive) R.drawable.bg_notif_spectrum_strip_live else R.drawable.bg_notif_spectrum_strip_idle,
-            )
         }
 
-        // Expanded custom view — Concept C typography, studio spectrum vector, dark/amber mute pill + red End pill
+        // Expanded custom view — Concept C typography, dark/amber mute pill + red End pill
         val expandedViews = RemoteViews(packageName, R.layout.notification_streaming_expanded).apply {
             setImageViewResource(R.id.notif_dot, dotDrawableRes)
             setTextViewText(R.id.notif_badge_live, localized.getString(R.string.notification_badge_live))
@@ -628,10 +624,6 @@ class DroidMicService : Service() {
 
             setChronometer(R.id.notif_chronometer, chronometerBase, null, true)
             setTextViewText(R.id.notif_title, title)
-            setImageViewResource(
-                R.id.notif_spectrum,
-                if (isLive) R.drawable.ic_notif_spectrum_live else R.drawable.ic_notif_spectrum_idle,
-            )
 
             setTextViewText(R.id.notif_mute_label, localized.getString(R.string.action_mute))
             setTextViewText(R.id.notif_unmute_label, localized.getString(R.string.action_unmute))

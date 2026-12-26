@@ -94,16 +94,6 @@
         android:textSize="16sp"
         android:textStyle="bold" />
 
-    <!-- Studio-Colored Spectrum Equalizer Graphic (Static Crisp Vector, Zero Periodic Re-posts) -->
-    <ImageView
-        android:id="@+id/notif_spectrum"
-        android:layout_width="match_parent"
-        android:layout_height="14dp"
-        android:layout_marginTop="8dp"
-        android:contentDescription="@null"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_notif_spectrum_live" />
-
     <!-- Bottom Action Row: 2 Equal-Width Concept C Pill Buttons -->
     <LinearLayout
         android:layout_width="match_parent"

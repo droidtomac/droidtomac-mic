@@ -50,20 +50,10 @@
         android:id="@+id/notif_compact_subtitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="3dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:singleLine="true"
         android:textColor="@color/notif_text_secondary"
         android:textSize="12sp" />
-
-    <!-- Slim 3dp Studio Spectrum Accent Underline -->
-    <ImageView
-        android:id="@+id/notif_compact_accent"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:layout_marginTop="5dp"
-        android:contentDescription="@null"
-        android:scaleType="fitXY"
-        android:src="@drawable/bg_notif_spectrum_strip_live" />
 </LinearLayout>
