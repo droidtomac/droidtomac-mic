@@ -34,6 +34,7 @@
 
     <string name="action_start_mic">Start Mic</string>
     <string name="action_disconnect">Disconnect</string>
+    <string name="action_end">End</string>
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>
 
@@ -49,13 +50,9 @@
     <string name="notification_text_streaming">Streaming microphone</string>
     <string name="notification_text_muted">Microphone muted</string>
     <string name="notification_text_connecting">Connecting to Mac…</string>
-    <string name="notification_short_live">LIVE</string>
-    <string name="notification_short_muted">MUTED</string>
-    <string name="notification_short_connecting">SYNC</string>
-
-    <string name="live_updates_banner_title">Live Updates / Now Bar</string>
-    <string name="live_updates_banner_text">Allow Live Updates to display DroidMic on the Now Bar.</string>
-    <string name="live_updates_settings_button">Settings</string>
+    <string name="notification_badge_live">LIVE</string>
+    <string name="notification_badge_muted">MUTED</string>
+    <string name="notification_badge_connecting">CONNECTING</string>
 
     <string name="language_dialog_title">Language</string>
     <string name="language_badge_system">Auto</string>

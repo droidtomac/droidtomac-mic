@@ -13,7 +13,9 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.util.Log
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -58,45 +60,29 @@ object NotificationPersistencePolicy {
 }
 
 /**
- * Concise status chip selection for Android 16+ Live Updates / Samsung Now Bar
- * (`shortCriticalText` should stay <= 7 characters so the status bar chip never ellipsizes).
+ * Presentation mode for the Concept C custom streaming notification.
  */
-enum class LiveUpdateChipKind {
+enum class StreamingNotificationMode {
     CONNECTING,
     MUTED,
-    STREAMING,
+    LIVE,
 }
 
-object LiveUpdateNotificationPolicy {
-    const val MAX_SHORT_CRITICAL_TEXT_LENGTH = 7
-
+object StreamingNotificationPolicy {
     /**
-     * Fresh channel ID using IMPORTANCE_DEFAULT (silent, no vibration) so Android 16+/17+
-     * and Samsung One UI 8+/9+ promote the ongoing streaming notification to Live Updates / Now Bar.
+     * Silent IMPORTANCE_DEFAULT channel for the persistent ongoing microphone notification.
      */
     const val LIVE_CHANNEL_ID = "droidmic_live_streaming_v2"
     const val LEGACY_CHANNEL_ID = "droidmic_streaming"
     const val LIVE_CHANNEL_IMPORTANCE = NotificationManager.IMPORTANCE_DEFAULT
 
-    fun chipKindFor(
+    fun modeFor(
         connectionState: ConnectionState,
         isMuted: Boolean,
-    ): LiveUpdateChipKind = when {
-        connectionState == ConnectionState.CONNECTING -> LiveUpdateChipKind.CONNECTING
-        isMuted -> LiveUpdateChipKind.MUTED
-        else -> LiveUpdateChipKind.STREAMING
-    }
-
-    fun selectShortCriticalText(
-        connectionState: ConnectionState,
-        isMuted: Boolean,
-        streamingText: String,
-        mutedText: String,
-        connectingText: String,
-    ): String = when (chipKindFor(connectionState, isMuted)) {
-        LiveUpdateChipKind.CONNECTING -> connectingText
-        LiveUpdateChipKind.MUTED -> mutedText
-        LiveUpdateChipKind.STREAMING -> streamingText
+    ): StreamingNotificationMode = when {
+        connectionState == ConnectionState.CONNECTING -> StreamingNotificationMode.CONNECTING
+        isMuted -> StreamingNotificationMode.MUTED
+        else -> StreamingNotificationMode.LIVE
     }
 
     /**
@@ -113,6 +99,19 @@ object LiveUpdateNotificationPolicy {
         val cleanedHost = targetHost.trim().substringBefore(':')
         if (cleanedHost.isNotEmpty()) return cleanedHost
         return fallbackTitle
+    }
+
+    /**
+     * Converts a wall-clock session start timestamp into a [SystemClock.elapsedRealtime]
+     * base suitable for [RemoteViews.setChronometer].
+     */
+    fun toElapsedRealtimeBase(
+        wallStartedAtMs: Long,
+        nowWallMs: Long,
+        nowElapsedRealtimeMs: Long,
+    ): Long {
+        val elapsedSinceStart = (nowWallMs - wallStartedAtMs).coerceAtLeast(0L)
+        return (nowElapsedRealtimeMs - elapsedSinceStart).coerceAtLeast(0L)
     }
 
     private fun stripEndpointSuffix(raw: String): String {
@@ -285,7 +284,6 @@ class DroidMicService : Service() {
             isMuted = false,
         )
         startForegroundWithMicType(initialNotification)
-        logLiveUpdateEligibility(initialNotification)
 
         controlExecutor.execute {
             startStreamingInternal(host, port, label)
@@ -578,78 +576,101 @@ class DroidMicService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val title = LiveUpdateNotificationPolicy.formatCleanNotificationTitle(
+        val mode = StreamingNotificationPolicy.modeFor(connectionState, isMuted)
+        val isLive = mode == StreamingNotificationMode.LIVE
+
+        val title = StreamingNotificationPolicy.formatCleanNotificationTitle(
             targetLabel = targetLabel,
             targetHost = targetHost,
             fallbackTitle = localized.getString(R.string.notification_title_connecting),
         )
-        val text = when {
-            connectionState == ConnectionState.CONNECTING ->
+        val subtitle = when (mode) {
+            StreamingNotificationMode.CONNECTING ->
                 localized.getString(R.string.notification_text_connecting)
-            isMuted -> localized.getString(R.string.notification_text_muted)
-            else -> localized.getString(R.string.notification_text_streaming)
+            StreamingNotificationMode.MUTED ->
+                localized.getString(R.string.notification_text_muted)
+            StreamingNotificationMode.LIVE ->
+                localized.getString(R.string.notification_text_streaming)
         }
-        val accentColorRes = when {
-            connectionState == ConnectionState.CONNECTING -> R.color.ink_tertiary
-            isMuted -> R.color.ink_tertiary
-            else -> R.color.status_live
-        }
-        val muteLabel = if (isMuted) {
-            localized.getString(R.string.action_unmute)
-        } else {
-            localized.getString(R.string.action_mute)
-        }
-        val muteIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
-        val shortCriticalText = LiveUpdateNotificationPolicy.selectShortCriticalText(
-            connectionState = connectionState,
-            isMuted = isMuted,
-            streamingText = localized.getString(R.string.notification_short_live),
-            mutedText = localized.getString(R.string.notification_short_muted),
-            connectingText = localized.getString(R.string.notification_short_connecting),
-        )
-        val startedAtMs = chronometerTracker.currentOrStart(System.currentTimeMillis())
+        val accentColorRes = if (isLive) R.color.status_live else R.color.ink_tertiary
 
-        // Plain setColor() safely tints small icon badge & actions without calling
-        // setColorized(true), which would disqualify Android 16+ Live Updates promotion.
+        val nowWallMs = System.currentTimeMillis()
+        val startedAtMs = chronometerTracker.currentOrStart(nowWallMs)
+        val chronometerBase = StreamingNotificationPolicy.toElapsedRealtimeBase(
+            wallStartedAtMs = startedAtMs,
+            nowWallMs = nowWallMs,
+            nowElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+        )
+
+        val dotDrawableRes = if (isLive) R.drawable.bg_notif_dot_live else R.drawable.bg_notif_dot_idle
+
+        // Compact (collapsed) custom view — zero box-in-box, fits cleanly inside DecoratedCustomViewStyle
+        val compactViews = RemoteViews(packageName, R.layout.notification_streaming_compact).apply {
+            setImageViewResource(R.id.notif_compact_dot, dotDrawableRes)
+            setTextViewText(R.id.notif_compact_title, title)
+            setTextViewText(R.id.notif_compact_subtitle, subtitle)
+            setChronometer(R.id.notif_compact_chronometer, chronometerBase, null, true)
+            setImageViewResource(
+                R.id.notif_compact_accent,
+                if (isLive) R.drawable.bg_notif_spectrum_strip_live else R.drawable.bg_notif_spectrum_strip_idle,
+            )
+        }
+
+        // Expanded custom view — Concept C typography, studio spectrum vector, dark/amber mute pill + red End pill
+        val expandedViews = RemoteViews(packageName, R.layout.notification_streaming_expanded).apply {
+            setImageViewResource(R.id.notif_dot, dotDrawableRes)
+            setTextViewText(R.id.notif_badge_live, localized.getString(R.string.notification_badge_live))
+            setTextViewText(R.id.notif_badge_muted, localized.getString(R.string.notification_badge_muted))
+            setTextViewText(R.id.notif_badge_connecting, localized.getString(R.string.notification_badge_connecting))
+            setViewVisibility(R.id.notif_badge_live, if (mode == StreamingNotificationMode.LIVE) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.notif_badge_muted, if (mode == StreamingNotificationMode.MUTED) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.notif_badge_connecting, if (mode == StreamingNotificationMode.CONNECTING) View.VISIBLE else View.GONE)
+
+            setChronometer(R.id.notif_chronometer, chronometerBase, null, true)
+            setTextViewText(R.id.notif_title, title)
+            setImageViewResource(
+                R.id.notif_spectrum,
+                if (isLive) R.drawable.ic_notif_spectrum_live else R.drawable.ic_notif_spectrum_idle,
+            )
+
+            setTextViewText(R.id.notif_mute_label, localized.getString(R.string.action_mute))
+            setTextViewText(R.id.notif_unmute_label, localized.getString(R.string.action_unmute))
+            setTextViewText(R.id.notif_end_label, localized.getString(R.string.action_end))
+
+            setViewVisibility(R.id.notif_btn_mute, if (isMuted) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.notif_btn_unmute, if (isMuted) View.VISIBLE else View.GONE)
+
+            setOnClickPendingIntent(R.id.notif_btn_mute, muteIntent)
+            setOnClickPendingIntent(R.id.notif_btn_unmute, muteIntent)
+            setOnClickPendingIntent(R.id.notif_btn_end, stopIntent)
+        }
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
             .setColor(ContextCompat.getColor(this, accentColorRes))
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(subtitle)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(compactViews)
+            .setCustomBigContentView(expandedViews)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setWhen(startedAtMs)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            .setRequestPromotedOngoing(true)
-            .setShortCriticalText(shortCriticalText)
+            .setShowWhen(false)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openAppIntent)
             .setDeleteIntent(repostIntent)
-            .addAction(muteIcon, muteLabel, muteIntent)
-            .addAction(R.drawable.ic_stop, localized.getString(R.string.action_disconnect), stopIntent)
             .build()
             .apply {
                 flags = flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
             }
     }
 
-    private fun logLiveUpdateEligibility(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            val nm = getSystemService(NotificationManager::class.java)
-            val promotable = notification.hasPromotableCharacteristics()
-            val allowed = nm?.canPostPromotedNotifications() ?: false
-            Log.i(TAG, "Live Update promotable=$promotable allowed=$allowed")
-        }
-    }
-
     companion object {
-        private const val TAG = "DroidMicService"
         const val ACTION_START = "com.droidmic.android.action.START"
         const val ACTION_TOGGLE_MUTE = "com.droidmic.android.action.TOGGLE_MUTE"
         const val ACTION_SET_MUTE = "com.droidmic.android.action.SET_MUTE"
@@ -662,9 +683,9 @@ class DroidMicService : Service() {
         const val EXTRA_LABEL = "extra_label"
         const val EXTRA_MUTED = "extra_muted"
 
-        const val CHANNEL_ID = LiveUpdateNotificationPolicy.LIVE_CHANNEL_ID
-        const val LEGACY_CHANNEL_ID = LiveUpdateNotificationPolicy.LEGACY_CHANNEL_ID
-        const val CHANNEL_IMPORTANCE = LiveUpdateNotificationPolicy.LIVE_CHANNEL_IMPORTANCE
+        const val CHANNEL_ID = StreamingNotificationPolicy.LIVE_CHANNEL_ID
+        const val LEGACY_CHANNEL_ID = StreamingNotificationPolicy.LEGACY_CHANNEL_ID
+        const val CHANNEL_IMPORTANCE = StreamingNotificationPolicy.LIVE_CHANNEL_IMPORTANCE
         private const val NOTIFICATION_ID = 1001
         private const val REQ_OPEN_APP = 101
         private const val REQ_TOGGLE_MUTE = 102

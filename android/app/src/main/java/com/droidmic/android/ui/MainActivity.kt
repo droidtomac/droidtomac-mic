@@ -5,15 +5,12 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
-import android.app.NotificationManager
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -140,12 +137,6 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         macDiscovery.start()
         updatePermissionPrompt()
-        updateSheetLiveUpdatesRow()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        updateSheetLiveUpdatesRow()
     }
 
     override fun onStop() {
@@ -345,10 +336,6 @@ class MainActivity : AppCompatActivity() {
         sheetBinding.buttonLangKo.setOnClickListener { applyLanguageFromSheet(AppLanguage.KOREAN) }
         sheetBinding.buttonLangEn.setOnClickListener { applyLanguageFromSheet(AppLanguage.ENGLISH) }
 
-        sheetBinding.buttonOpenLiveUpdateSettings.setOnClickListener {
-            openLiveUpdateSettings()
-        }
-
         dialog.setOnDismissListener {
             activeSheetDialog = null
             activeSheetBinding = null
@@ -364,7 +351,6 @@ class MainActivity : AppCompatActivity() {
             scanning = macDiscovery.isDiscovering.value,
         )
         updateSheetTelemetryAndInputLock(DroidMicStateRepository.state.value)
-        updateSheetLiveUpdatesRow()
 
         dialog.show()
     }
@@ -437,17 +423,6 @@ class MainActivity : AppCompatActivity() {
         if (DroidMicStateRepository.state.value.isStreamingOrConnecting) {
             DroidMicService.refreshNotificationLocale(this)
         }
-    }
-
-    private fun updateSheetLiveUpdatesRow() {
-        val sheet = activeSheetBinding ?: return
-        val shouldShow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm != null && !nm.canPostPromotedNotifications()
-        } else {
-            false
-        }
-        sheet.layoutLiveUpdatesSection.visibility = if (shouldShow) View.VISIBLE else View.GONE
     }
 
     private fun onMacSelected(mac: DiscoveredMac) {
@@ -764,21 +739,6 @@ class MainActivity : AppCompatActivity() {
     private fun updatePermissionPrompt() {
         binding.layoutPermissionPrompt.visibility =
             if (hasMicPermission()) View.GONE else View.VISIBLE
-    }
-
-    private fun openLiveUpdateSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            val promoIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            }
-            if (runCatching { startActivity(promoIntent) }.isSuccess) {
-                return
-            }
-        }
-        val fallbackIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        }
-        runCatching { startActivity(fallbackIntent) }
     }
 
     private fun requestRequiredPermissions(connectAfterGrant: Boolean) {

@@ -35,6 +35,20 @@
     <color name="eq_spectrum_amber">#FB923C</color>
     <color name="eq_spectrum_coral">#FF453A</color>
 
+    <!-- Notification RemoteViews Adaptive Colors (Light Shade) -->
+    <color name="notif_text_primary">#111113</color>
+    <color name="notif_text_secondary">#52525B</color>
+    <color name="notif_text_muted">#71717A</color>
+    <color name="notif_spectrum_idle">#2218181B</color>
+    <color name="notif_pill_mute_bg">#1218181B</color>
+    <color name="notif_pill_mute_stroke">#1F18181B</color>
+    <color name="notif_pill_mute_text">#111113</color>
+    <color name="notif_pill_unmute_bg">#24F59E0B</color>
+    <color name="notif_pill_unmute_stroke">#4DF59E0B</color>
+    <color name="notif_pill_unmute_text">#B45309</color>
+    <color name="notif_pill_end_bg">#EF4444</color>
+    <color name="notif_pill_end_text">#FFFFFF</color>
+
     <!-- App Launcher Icon -->
     <color name="launcher_bg">#111827</color>
     <color name="launcher_accent">#3B82F6</color>
