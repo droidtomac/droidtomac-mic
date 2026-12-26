@@ -1,6 +1,6 @@
 # DroidToMac Mic Android JNI Contract
 
-Native library: `libdroidtomac_android_ffi.so` (built from `crates/droidtomac-android-ffi` for `aarch64-linux-android` / `arm64-v8a`).
+Native library: `libdroidtomac_android_ffi.so` (built from `crates/droidtomac-android-ffi` for `aarch64-linux-android` / `arm64-v8a` with 16 KB ELF alignment).
 Place the built `.so` at `app/src/main/jniLibs/arm64-v8a/libdroidtomac_android_ffi.so`.
 
 ## 1. Exact Kotlin Declarations
@@ -20,13 +20,54 @@ object DroidToMacNative {
     external fun nativeDestroy(handle: Long)
 
     /**
-     * Connect UDP sender to host:port at sampleRate Hz (pass 48000 or 0 for default 48 kHz).
-     * Automatically transmits an initial Heartbeat packet.
-     * @return 0 on success, negative error code on failure.
+     * Legacy unauthenticated UDP connect (kept for backwards compatibility).
+     * Prefer nativeStartPairing + nativePollPairing + nativeSubmitPairPin for all
+     * macOS receiver connections.
      */
     external fun nativeConnect(handle: Long, host: String, port: Int, sampleRate: Int): Int
 
-    /** Send Disconnect control packets and close the UDP socket. */
+    /**
+     * Initiate trusted pairing or fast reconnect with a Mac receiver at host:port.
+     * Audio transmission via nativeSendPcm16() is strictly blocked until nativePollPairing()
+     * returns PAIR_STATUS_APPROVED (2).
+     *
+     * @param sampleRate 48000 (or 0 for default 48 kHz)
+     * @param clientIdHex 32-char lowercase hex UUID persisted once per Android install (non-zero)
+     * @param deviceName UTF-8 display name (e.g. "Galaxy S26 Ultra", truncated safely to <= 64 bytes)
+     * @param savedTokenHex "" or 32 zeros on first-time connect, or 32-char hex token saved for this Mac
+     * @return 0 on success (initial PairRequest transmitted), negative error code on failure.
+     */
+    external fun nativeStartPairing(
+        handle: Long,
+        host: String,
+        port: Int,
+        sampleRate: Int,
+        clientIdHex: String,
+        deviceName: String,
+        savedTokenHex: String
+    ): Int
+
+    /**
+     * Submit the 4-digit ASCII PIN code shown on the Mac screen.
+     * Call after nativePollPairing() returns PIN_REQUIRED (1) or PIN_INVALID (3).
+     *
+     * @param pinCode exactly 4 ASCII digits ("0000".."9999")
+     * @return 0 on success, negative error code on invalid PIN or wrong state.
+     */
+    external fun nativeSubmitPairPin(handle: Long, pinCode: String): Int
+
+    /**
+     * Non-blocking poll of pairing progress and mid-stream revocation.
+     * Drains UDP replies from Mac and retransmits PairRequest every ~600 ms while waiting.
+     *
+     * @param outStrings caller-supplied Array<String> of length >= 2:
+     *   - On PIN_REQUIRED (1) or PIN_INVALID (3): outStrings[0] = remaining attempts (e.g. "5")
+     *   - On APPROVED (2): outStrings[0] = macIdHex (32 hex), outStrings[1] = authTokenHex (32 hex)
+     * @return status code 0..7 (see Section 2), or negative error code (see Section 3).
+     */
+    external fun nativePollPairing(handle: Long, outStrings: Array<String>): Int
+
+    /** Send Disconnect control packets (if authorized) and close the UDP socket. */
     external fun nativeDisconnect(handle: Long)
 
     /**
@@ -39,7 +80,7 @@ object DroidToMacNative {
     /**
      * Frame mono PCM16 samples into 10 ms UDP packets (480 samples @ 48 kHz) and transmit.
      * Uses pre-allocated internal scratch & framing buffers (zero heap allocations per call).
-     * Handles arbitrary AudioRecord read chunk sizes (e.g., 256, 480, 960, 1024 samples).
+     * Blocked (returns ERR_NOT_CONNECTED = -3) until pairing is APPROVED.
      *
      * @param pcm caller-reused ShortArray containing mono PCM16LE samples
      * @param sampleCount number of valid samples in pcm (0 <= sampleCount <= pcm.size)
@@ -48,8 +89,9 @@ object DroidToMacNative {
     external fun nativeSendPcm16(handle: Long, pcm: ShortArray, sampleCount: Int): Int
 
     /**
-     * Transmit a Heartbeat control packet (e.g., every 500 ms if audio capture is paused).
-     * @return 0 on success, negative error code on failure.
+     * Transmit a Heartbeat control packet and non-blockingly check for mid-stream
+     * PairRejected(revoked) packets from the Mac.
+     * @return 0 on success, ERR_REVOKED (-6) if Mac revoked trust, or negative error code.
      */
     external fun nativeSendHeartbeat(handle: Long): Int
 
@@ -67,23 +109,39 @@ object DroidToMacNative {
 }
 ```
 
-## 2. Error Codes
+## 2. `nativePollPairing` Status Codes
+
+| Code | Name                        | `outStrings` Output | Meaning |
+|------|-----------------------------|---------------------|---------|
+| `0`  | `WAITING`                   | unchanged           | Waiting for Mac response (`PairRequest` or `PairPinSubmit` in flight) |
+| `1`  | `PIN_REQUIRED`              | `[0]` = remaining attempts (e.g. `"5"`) | Mac generated a 4-digit PIN — show 4-digit PIN entry UI on Android |
+| `2`  | `APPROVED`                  | `[0]` = `macIdHex`, `[1]` = `authTokenHex` | Approved! Persist `(macIdHex, authTokenHex)` and start streaming `AudioRecord` PCM16 |
+| `3`  | `PIN_INVALID`               | `[0]` = remaining attempts (e.g. `"4"`) | Wrong PIN entered; show error & allow retry |
+| `4`  | `REJECTED_CANCELLED`        | unchanged           | Mac user clicked Cancel on the PIN popup |
+| `5`  | `REJECTED_TOO_MANY_ATTEMPTS`| unchanged           | Exhausted all 5 PIN entry attempts |
+| `6`  | `TIMED_OUT`                 | unchanged           | Pairing request (30 s) or Mac 4-digit PIN (60 s) timed out |
+| `7`  | `REVOKED`                   | unchanged           | Mac owner revoked trust for this device (stream stopped) |
+| `< 0`| Error code                  | unchanged           | See Section 3 |
+
+## 3. Error Codes
 
 | Code | Name                 | Meaning |
 |------|----------------------|---------|
-| `>= 0` | `OK` / packet count | Success (`nativeSendPcm16` returns number of packets sent) |
+| `>= 0` | `OK` / packet count / poll status | Success (`nativeSendPcm16` returns number of packets sent) |
 | `-1` | `ERR_INVALID_HANDLE` | `handle == 0L` |
-| `-2` | `ERR_INVALID_ARG`    | Invalid host, port (`1..=65535`), sampleRate, sampleCount, or `outStats.size < 5` |
-| `-3` | `ERR_NOT_CONNECTED`  | `nativeSendPcm16` or `nativeSendHeartbeat` called before `nativeConnect` |
+| `-2` | `ERR_INVALID_ARG`    | Invalid host, port (`1..=65535`), sampleRate, hex ID/token, 4-digit PIN, state, or array length |
+| `-3` | `ERR_NOT_CONNECTED`  | Streaming/polling called before `nativeStartPairing` or prior to `APPROVED` |
 | `-4` | `ERR_NETWORK`        | DNS resolution, UDP bind/connect, or non-blocking send error |
 | `-5` | `ERR_INTERNAL`       | Unexpected JNI failure or internal error |
+| `-6` | `ERR_REVOKED`        | Mac revoked trust mid-stream (detected during `nativeSendHeartbeat`) |
 
-## 3. Threading & Zero-GC Guidelines
+## 4. Threading & Zero-GC Guidelines
 
 - **`nativeGetStats` and `nativeSetMuted`** are completely lock-free (pure atomics) and safe to call at 30–60 Hz from the UI/ViewModel thread while `AudioRecord` streams on a high-priority audio thread.
-- **Reuse buffers:** Allocate one `ShortArray(960)` (or `AudioRecord.getMinBufferSize(...) / 2`) for capture and one `FloatArray(5)` for telemetry polling so the Android capture loop generates zero garbage.
+- **Pairing polling:** Call `nativePollPairing` every ~100–200 ms on a background/IO coroutine during pairing (and optionally every ~500 ms alongside `nativeSendHeartbeat` while streaming to catch mid-stream revocation).
+- **Reuse buffers:** Allocate one `ShortArray(960)` (or `AudioRecord.getMinBufferSize(...) / 2`) for capture, one `FloatArray(5)` for telemetry polling, and one `Array(2) { "" }` for `nativePollPairing`.
 - **Lifecycle:** Ensure all capture threads have stopped calling `nativeSendPcm16` before invoking `nativeDestroy(handle)`.
-- **Android Build:** Cross-compile with NDK API 26+ (`aarch64-linux-android26-clang`):
+- **Android Build (16 KB ELF aligned):** Cross-compile with NDK API 26+ (`aarch64-linux-android26-clang`):
   ```sh
   CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android26-clang" \
     cargo build -p droidtomac-android-ffi --release --target aarch64-linux-android

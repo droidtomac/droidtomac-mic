@@ -1,14 +1,15 @@
 //! Android JNI bindings (`cdylib`) for `com.droidtomac.mic.nativebridge.DroidToMacNative`.
 //!
 //! See `docs/JNI_CONTRACT.md` for the exact Kotlin declarations, error codes,
-//! thread-safety rules, and stats array layout.
+//! pairing status codes, thread-safety rules, and stats array layout.
 
 pub mod sender;
 
 use crate::sender::{
     AndroidSenderEngine, ERR_INTERNAL, ERR_INVALID_ARG, ERR_INVALID_HANDLE, STATS_ARRAY_LEN,
 };
-use jni::objects::{JFloatArray, JObject, JShortArray, JString};
+use droidtomac_protocol::{hex_decode_16, PAIR_TOKEN_LEN};
+use jni::objects::{JFloatArray, JObject, JObjectArray, JShortArray, JString};
 use jni::sys::{jboolean, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -76,6 +77,148 @@ pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nat
             Ok(()) => 0,
             Err(e) => e.code(),
         }
+    }))
+    .unwrap_or(ERR_INTERNAL)
+}
+
+/// `external fun nativeStartPairing(handle: Long, host: String, port: Int, sampleRate: Int, clientIdHex: String, deviceName: String, savedTokenHex: String): Int`
+#[no_mangle]
+pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nativeStartPairing<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    handle: jlong,
+    host: JString<'local>,
+    port: jint,
+    sample_rate: jint,
+    client_id_hex: JString<'local>,
+    device_name: JString<'local>,
+    saved_token_hex: JString<'local>,
+) -> jint {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(engine) = (unsafe { borrow_engine(handle) }) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if !(1..=65535).contains(&port) || sample_rate < 0 {
+            return ERR_INVALID_ARG;
+        }
+        let Ok(host_jstr) = env.get_string(&host) else {
+            return ERR_INVALID_ARG;
+        };
+        let Ok(cid_jstr) = env.get_string(&client_id_hex) else {
+            return ERR_INVALID_ARG;
+        };
+        let Ok(name_jstr) = env.get_string(&device_name) else {
+            return ERR_INVALID_ARG;
+        };
+        let Ok(tok_jstr) = env.get_string(&saved_token_hex) else {
+            return ERR_INVALID_ARG;
+        };
+
+        let host_str: String = host_jstr.into();
+        let cid_str: String = cid_jstr.into();
+        let name_str: String = name_jstr.into();
+        let tok_str: String = tok_jstr.into();
+
+        let Some(client_id) = hex_decode_16(cid_str.trim()) else {
+            return ERR_INVALID_ARG;
+        };
+        let saved_token = if tok_str.trim().is_empty() {
+            [0u8; PAIR_TOKEN_LEN]
+        } else {
+            match hex_decode_16(tok_str.trim()) {
+                Some(tok) => tok,
+                None => return ERR_INVALID_ARG,
+            }
+        };
+
+        match engine.start_pairing(
+            &host_str,
+            port as u16,
+            sample_rate as u32,
+            client_id,
+            &name_str,
+            saved_token,
+        ) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        }
+    }))
+    .unwrap_or(ERR_INTERNAL)
+}
+
+/// `external fun nativeSubmitPairPin(handle: Long, pinCode: String): Int`
+#[no_mangle]
+pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nativeSubmitPairPin<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    handle: jlong,
+    pin_code: JString<'local>,
+) -> jint {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(engine) = (unsafe { borrow_engine(handle) }) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let Ok(pin_jstr) = env.get_string(&pin_code) else {
+            return ERR_INVALID_ARG;
+        };
+        let pin_str: String = pin_jstr.into();
+        match engine.submit_pair_pin(&pin_str) {
+            Ok(()) => 0,
+            Err(e) => e.code(),
+        }
+    }))
+    .unwrap_or(ERR_INTERNAL)
+}
+
+/// `external fun nativePollPairing(handle: Long, outStrings: Array<String>): Int`
+#[no_mangle]
+pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nativePollPairing<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    handle: jlong,
+    out_strings: JObjectArray<'local>,
+) -> jint {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(engine) = (unsafe { borrow_engine(handle) }) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let Ok(len) = env.get_array_length(&out_strings) else {
+            return ERR_INVALID_ARG;
+        };
+        if len < 2 {
+            return ERR_INVALID_ARG;
+        }
+
+        let res = match engine.poll_pairing() {
+            Ok(r) => r,
+            Err(e) => return e.code(),
+        };
+
+        let (s0, s1) = res.output_strings();
+        if let Some(v0) = s0 {
+            let Ok(j0) = env.new_string(v0) else {
+                return ERR_INTERNAL;
+            };
+            if env.set_object_array_element(&out_strings, 0, j0).is_err() {
+                return ERR_INTERNAL;
+            }
+        }
+        if let Some(v1) = s1 {
+            let Ok(j1) = env.new_string(v1) else {
+                return ERR_INTERNAL;
+            };
+            if env.set_object_array_element(&out_strings, 1, j1).is_err() {
+                return ERR_INTERNAL;
+            }
+        }
+
+        res.status_code()
     }))
     .unwrap_or(ERR_INTERNAL)
 }

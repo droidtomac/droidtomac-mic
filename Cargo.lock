@@ -214,6 +214,7 @@ name = "droidtomac-macos-ffi"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "droidtomac-android-ffi",
  "droidtomac-core",
  "droidtomac-protocol",
  "thiserror 2.0.24",

@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod engine;
 pub mod telemetry;
+pub mod trust;
 
 use crate::audio::list_output_devices;
 use crate::engine::DroidToMacEngine;
@@ -13,6 +14,7 @@ use crate::telemetry::{
     SharedTelemetry, DROIDTOMAC_ERR_INTERNAL, DROIDTOMAC_ERR_INVALID_ARG, DROIDTOMAC_ERR_NULL_PTR,
     DROIDTOMAC_OK,
 };
+use droidtomac_protocol::{hex_decode_16, hex_encode_16, PAIR_ID_LEN, PAIR_TOKEN_LEN};
 use std::ffi::{c_char, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
@@ -39,6 +41,25 @@ pub struct DroidToMacDeviceList {
     pub count: usize,
 }
 
+/// C-ABI pending PIN descriptor matching `DroidToMacPendingPairPin` in `include/droidtomac_macos.h`.
+#[repr(C)]
+pub struct DroidToMacPendingPairPin {
+    pub client_id_hex: [c_char; 33],
+    pub device_name: [c_char; 65],
+    pub peer_addr: [c_char; 64],
+    pub pin_code: [c_char; 5],
+    pub remaining_attempts: u8,
+    pub expires_in_secs: u32,
+}
+
+/// C-ABI trusted device record matching `DroidToMacTrustedDevice` in `include/droidtomac_macos.h`.
+#[repr(C)]
+pub struct DroidToMacTrustedDevice {
+    pub client_id_hex: [c_char; 33],
+    pub auth_token_hex: [c_char; 33],
+    pub device_name: [c_char; 65],
+}
+
 /// C-ABI telemetry snapshot matching `DroidToMacStats` in `include/droidtomac_macos.h`.
 #[repr(C)]
 pub struct DroidToMacStats {
@@ -55,6 +76,7 @@ pub struct DroidToMacStats {
     pub packets_lost: u64,
     pub packets_reordered: u64,
     pub audio_underruns: u64,
+    pub rejected_untrusted_packets: u64,
     pub jitter_ms: f32,
     pub buffer_ms: f32,
     pub target_buffer_ms: f32,
@@ -64,15 +86,38 @@ pub struct DroidToMacStats {
     pub _pad1: u16,
     pub active_device: [c_char; 128],
     pub peer_addr: [c_char; 64],
+    pub peer_name: [c_char; 65],
     pub last_error: [c_char; 256],
 }
 
 fn write_c_str_buf<const N: usize>(dst: &mut [c_char; N], src: &str) {
     dst.fill(0);
-    let bytes = src.as_bytes();
     let max_len = N.saturating_sub(1);
-    let copy_len = bytes.len().min(max_len);
+    let mut copy_len = src.len().min(max_len);
+    while copy_len > 0 && !src.is_char_boundary(copy_len) {
+        copy_len -= 1;
+    }
+    let bytes = src.as_bytes();
     for (d, &b) in dst[..copy_len].iter_mut().zip(bytes[..copy_len].iter()) {
+        *d = b as c_char;
+    }
+}
+
+unsafe fn write_c_str_raw(dst: *mut c_char, dst_len: usize, src: &str) {
+    if dst.is_null() || dst_len == 0 {
+        return;
+    }
+    let slice = std::slice::from_raw_parts_mut(dst, dst_len);
+    slice.fill(0);
+    let max_len = dst_len.saturating_sub(1);
+    let mut copy_len = src.len().min(max_len);
+    while copy_len > 0 && !src.is_char_boundary(copy_len) {
+        copy_len -= 1;
+    }
+    for (d, &b) in slice[..copy_len]
+        .iter_mut()
+        .zip(src.as_bytes()[..copy_len].iter())
+    {
         *d = b as c_char;
     }
 }
@@ -94,12 +139,28 @@ unsafe fn parse_optional_utf8(ptr: *const c_char) -> Result<Option<String>, i32>
         .map_err(|_| DROIDTOMAC_ERR_INVALID_ARG)
 }
 
+unsafe fn parse_required_hex16(ptr: *const c_char, allow_zero: bool) -> Result<[u8; 16], i32> {
+    if ptr.is_null() {
+        return Err(DROIDTOMAC_ERR_NULL_PTR);
+    }
+    let Ok(s) = CStr::from_ptr(ptr).to_str() else {
+        return Err(DROIDTOMAC_ERR_INVALID_ARG);
+    };
+    let Some(bytes) = hex_decode_16(s.trim()) else {
+        return Err(DROIDTOMAC_ERR_INVALID_ARG);
+    };
+    if !allow_zero && bytes == [0u8; 16] {
+        return Err(DROIDTOMAC_ERR_INVALID_ARG);
+    }
+    Ok(bytes)
+}
+
 fn fill_stats(telemetry: &SharedTelemetry, out: &mut DroidToMacStats) {
     let levels = telemetry.meter.snapshot();
     let input_sr = telemetry.input_sample_rate.load(Ordering::Relaxed).max(8_000);
     let fill_samples = telemetry.buffer_fill_samples.load(Ordering::Relaxed);
     let buffer_ms = (fill_samples as f32 / input_sr as f32) * 1000.0;
-    let (active_device, peer_addr, last_error) = telemetry.strings_snapshot();
+    let (active_device, peer_addr, peer_name, last_error) = telemetry.strings_snapshot();
 
     out.state = telemetry.state.load(Ordering::Acquire);
     out.bound_port = telemetry.bound_port.load(Ordering::Acquire);
@@ -114,6 +175,9 @@ fn fill_stats(telemetry: &SharedTelemetry, out: &mut DroidToMacStats) {
     out.packets_lost = telemetry.packets_lost.load(Ordering::Relaxed);
     out.packets_reordered = telemetry.packets_reordered.load(Ordering::Relaxed);
     out.audio_underruns = telemetry.audio_underruns.load(Ordering::Relaxed);
+    out.rejected_untrusted_packets = telemetry
+        .rejected_untrusted_packets
+        .load(Ordering::Relaxed);
     out.jitter_ms = f32::from_bits(telemetry.jitter_ms_bits.load(Ordering::Relaxed));
     out.buffer_ms = buffer_ms;
     out.target_buffer_ms = f32::from_bits(telemetry.target_ms_bits.load(Ordering::Relaxed));
@@ -123,6 +187,7 @@ fn fill_stats(telemetry: &SharedTelemetry, out: &mut DroidToMacStats) {
     out._pad1 = 0;
     write_c_str_buf(&mut out.active_device, &active_device);
     write_c_str_buf(&mut out.peer_addr, &peer_addr);
+    write_c_str_buf(&mut out.peer_name, &peer_name);
     write_c_str_buf(&mut out.last_error, &last_error);
 }
 
@@ -296,6 +361,252 @@ pub unsafe extern "C" fn droidtomac_set_output_device(
     .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
 }
 
+/// Set this Mac's stable 128-bit identity (32-char non-zero hex string).
+///
+/// # Safety
+/// `handle` and `mac_id_hex` must be valid non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_set_mac_id(
+    handle: *mut DroidToMacHandle,
+    mac_id_hex: *const c_char,
+) -> i32 {
+    if handle.is_null() || mac_id_hex.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let mac_id = match parse_required_hex16(mac_id_hex, false) {
+            Ok(id) => id,
+            Err(code) => return code,
+        };
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        engine.set_mac_id(mac_id);
+        DROIDTOMAC_OK
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
+/// Write the active 32-char lowercase hex Mac ID into `out_hex_buf` (`out_buf_len >= 33`).
+///
+/// # Safety
+/// `handle` and `out_hex_buf` must be valid pointers; `out_hex_buf` must have at least `out_buf_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_get_mac_id(
+    handle: *const DroidToMacHandle,
+    out_hex_buf: *mut c_char,
+    out_buf_len: usize,
+) -> i32 {
+    if handle.is_null() || out_hex_buf.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    if out_buf_len < 33 {
+        return DROIDTOMAC_ERR_INVALID_ARG;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        let hex = hex_encode_16(&engine.mac_id());
+        write_c_str_raw(out_hex_buf, out_buf_len, &hex);
+        DROIDTOMAC_OK
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
+/// Register or update a trusted Android device for zero-PIN fast reconnect.
+///
+/// # Safety
+/// `handle`, `client_id_hex`, and `auth_token_hex` must be valid non-null pointers.
+/// `device_name_utf8` may be NULL or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_add_trusted_device(
+    handle: *mut DroidToMacHandle,
+    client_id_hex: *const c_char,
+    auth_token_hex: *const c_char,
+    device_name_utf8: *const c_char,
+) -> i32 {
+    if handle.is_null() || client_id_hex.is_null() || auth_token_hex.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let client_id: [u8; PAIR_ID_LEN] = match parse_required_hex16(client_id_hex, false) {
+            Ok(id) => id,
+            Err(code) => return code,
+        };
+        let auth_token: [u8; PAIR_TOKEN_LEN] = match parse_required_hex16(auth_token_hex, false) {
+            Ok(tok) => tok,
+            Err(code) => return code,
+        };
+        let name = match parse_optional_utf8(device_name_utf8) {
+            Ok(v) => v.unwrap_or_default(),
+            Err(code) => return code,
+        };
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        engine.add_trusted_device(client_id, auth_token, name);
+        DROIDTOMAC_OK
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
+/// Revoke trust for `client_id_hex` and immediately terminate any active stream from it.
+///
+/// # Safety
+/// `handle` and `client_id_hex` must be valid non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_remove_trusted_device(
+    handle: *mut DroidToMacHandle,
+    client_id_hex: *const c_char,
+) -> i32 {
+    if handle.is_null() || client_id_hex.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let client_id = match parse_required_hex16(client_id_hex, false) {
+            Ok(id) => id,
+            Err(code) => return code,
+        };
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        engine.remove_trusted_device(client_id);
+        DROIDTOMAC_OK
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
+/// Poll for an active pending 4-digit PIN challenge (`1` if present, `0` if none, `< 0` on error).
+///
+/// # Safety
+/// `handle` and `out_pending` must be valid non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_get_pending_pair_pin(
+    handle: *const DroidToMacHandle,
+    out_pending: *mut DroidToMacPendingPairPin,
+) -> i32 {
+    if handle.is_null() || out_pending.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        let out = &mut *out_pending;
+        out.client_id_hex.fill(0);
+        out.device_name.fill(0);
+        out.peer_addr.fill(0);
+        out.pin_code.fill(0);
+        out.remaining_attempts = 0;
+        out.expires_in_secs = 0;
+
+        let Some(pending) = engine.get_pending_pair_pin() else {
+            return 0;
+        };
+        write_c_str_buf(&mut out.client_id_hex, &hex_encode_16(&pending.client_id));
+        write_c_str_buf(&mut out.device_name, &pending.device_name);
+        write_c_str_buf(&mut out.peer_addr, &pending.peer_addr);
+        for (d, &b) in out.pin_code[..4].iter_mut().zip(pending.pin_code.iter()) {
+            *d = b as c_char;
+        }
+        out.pin_code[4] = 0;
+        out.remaining_attempts = pending.remaining_attempts;
+        out.expires_in_secs = pending.expires_in_secs;
+        1
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
+/// Cancel an active pending 4-digit PIN pairing request and send `PairRejected(cancelled_by_mac)`.
+///
+/// # Safety
+/// `handle` must be a valid pointer; `client_id_hex` may be NULL/empty or a valid 32-char hex string.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_cancel_pair_request(
+    handle: *mut DroidToMacHandle,
+    client_id_hex: *const c_char,
+) -> i32 {
+    if handle.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let target_id = match parse_optional_utf8(client_id_hex) {
+            Ok(Some(hex)) => match hex_decode_16(&hex) {
+                Some(id) if id != [0u8; PAIR_ID_LEN] => Some(id),
+                _ => return DROIDTOMAC_ERR_INVALID_ARG,
+            },
+            Ok(None) => None,
+            Err(code) => return code,
+        };
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        engine.cancel_pair_request(target_id);
+        DROIDTOMAC_OK
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
+/// Pop the next newly PIN-paired trusted device (`1` if popped, `0` if none, `< 0` on error).
+///
+/// # Safety
+/// `handle` and `out_device` must be valid non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_pop_newly_trusted_device(
+    handle: *mut DroidToMacHandle,
+    out_device: *mut DroidToMacTrustedDevice,
+) -> i32 {
+    if handle.is_null() || out_device.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        let out = &mut *out_device;
+        out.client_id_hex.fill(0);
+        out.auth_token_hex.fill(0);
+        out.device_name.fill(0);
+
+        let Some(dev) = engine.pop_newly_trusted_device() else {
+            return 0;
+        };
+        write_c_str_buf(&mut out.client_id_hex, &hex_encode_16(&dev.client_id));
+        write_c_str_buf(&mut out.auth_token_hex, &hex_encode_16(&dev.auth_token));
+        write_c_str_buf(&mut out.device_name, &dev.device_name);
+        1
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
+/// Copy the currently connected peer's UTF-8 display name into `out_buf`.
+///
+/// # Safety
+/// `handle` and `out_buf` must be valid pointers; `out_buf` must have at least `out_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn droidtomac_get_connected_device_name(
+    handle: *const DroidToMacHandle,
+    out_buf: *mut c_char,
+    out_len: usize,
+) -> i32 {
+    if handle.is_null() || out_buf.is_null() {
+        return DROIDTOMAC_ERR_NULL_PTR;
+    }
+    if out_len == 0 {
+        return DROIDTOMAC_ERR_INVALID_ARG;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(engine) = (*handle).engine.lock() else {
+            return DROIDTOMAC_ERR_INTERNAL;
+        };
+        let name = engine.telemetry().peer_name_snapshot();
+        write_c_str_raw(out_buf, out_len, &name);
+        DROIDTOMAC_OK
+    }))
+    .unwrap_or(DROIDTOMAC_ERR_INTERNAL)
+}
+
 /// Populate `out_stats` with a thread-safe telemetry snapshot.
 ///
 /// # Safety
@@ -386,10 +697,12 @@ mod tests {
     use super::*;
     use crate::telemetry::ReceiverState;
     use droidtomac_protocol::{
-        encode_audio_pcm16, encode_control, PacketHeader, PacketType, DEFAULT_CHANNELS,
-        DEFAULT_FRAME_SAMPLES, DEFAULT_SAMPLE_RATE, MAX_PACKET_SIZE,
+        decode_packet, encode_audio_pcm16, encode_control, encode_pair_request, PacketHeader,
+        PacketType, PairApprovedPayload, DEFAULT_CHANNELS, DEFAULT_FRAME_SAMPLES,
+        DEFAULT_SAMPLE_RATE, MAX_PACKET_SIZE,
     };
     use std::f32::consts::TAU;
+    use std::ffi::CString;
     use std::net::UdpSocket;
     use std::thread;
     use std::time::Duration;
@@ -424,6 +737,22 @@ mod tests {
                 droidtomac_get_stats(ptr::null(), ptr::null_mut()),
                 DROIDTOMAC_ERR_NULL_PTR
             );
+            assert_eq!(
+                droidtomac_set_mac_id(ptr::null_mut(), ptr::null()),
+                DROIDTOMAC_ERR_NULL_PTR
+            );
+            assert_eq!(
+                droidtomac_get_pending_pair_pin(ptr::null(), ptr::null_mut()),
+                DROIDTOMAC_ERR_NULL_PTR
+            );
+            assert_eq!(
+                droidtomac_cancel_pair_request(ptr::null_mut(), ptr::null()),
+                DROIDTOMAC_ERR_NULL_PTR
+            );
+            assert_eq!(
+                droidtomac_pop_newly_trusted_device(ptr::null_mut(), ptr::null_mut()),
+                DROIDTOMAC_ERR_NULL_PTR
+            );
 
             let mut list = DroidToMacDeviceList {
                 devices: ptr::null_mut(),
@@ -447,10 +776,25 @@ mod tests {
             assert_eq!(droidtomac_set_gain(handle, 1.25), DROIDTOMAC_OK);
             assert_eq!(droidtomac_set_mute(handle, false), DROIDTOMAC_OK);
 
+            // Register trusted device so authorized loopback streaming succeeds
+            let client_id = [0x42u8; 16];
+            let auth_token = [0x99u8; 16];
+            let cid_c = CString::new(hex_encode_16(&client_id)).unwrap();
+            let tok_c = CString::new(hex_encode_16(&auth_token)).unwrap();
+            let name_c = CString::new("Galaxy S26 Ultra").unwrap();
+            assert_eq!(
+                droidtomac_add_trusted_device(
+                    handle,
+                    cid_c.as_ptr(),
+                    tok_c.as_ptr(),
+                    name_c.as_ptr()
+                ),
+                DROIDTOMAC_OK
+            );
+
             // Start with default device (BlackHole 2ch) on ephemeral port 0
             let start_rc = droidtomac_start(handle, 0, ptr::null());
             if start_rc == telemetry::DROIDTOMAC_ERR_NO_BLACKHOLE {
-                // On headless CI without BlackHole installed, confirm clear error state
                 let mut stats: DroidToMacStats = std::mem::zeroed();
                 assert_eq!(droidtomac_get_stats(handle, &mut stats), DROIDTOMAC_OK);
                 assert_eq!(stats.state, ReceiverState::Error as u32);
@@ -463,17 +807,36 @@ mod tests {
             let port = droidtomac_get_bound_port(handle);
             assert!(port > 0, "expected OS-assigned UDP port > 0");
 
-            // Send 15 loopback UDP audio frames (150ms of 1kHz sine)
+            // Authenticate via trusted PairRequest to obtain authorized_session_id
             let sender = UdpSocket::bind("127.0.0.1:0").expect("bind sender");
+            sender
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .unwrap();
             let target = format!("127.0.0.1:{port}");
             let mut wire = [0u8; MAX_PACKET_SIZE];
-            let frame_len = usize::from(DEFAULT_FRAME_SAMPLES);
-            let session_id = 0xCAFE_BABEu32;
+            let n = encode_pair_request(
+                DEFAULT_SAMPLE_RATE,
+                &client_id,
+                &auth_token,
+                "Galaxy S26 Ultra",
+                &mut wire,
+            )
+            .unwrap();
+            sender.send_to(&wire[..n], &target).unwrap();
 
+            let (rx_n, _) = sender.recv_from(&mut wire).expect("receive PairApproved");
+            let decoded = decode_packet(&wire[..rx_n]).unwrap();
+            let approved = PairApprovedPayload::decode(&decoded).unwrap();
+            let session_id = approved.authorized_session_id;
+            assert_ne!(session_id, 0);
+
+            // Send 15 loopback UDP audio frames (150ms of 1kHz sine)
+            let frame_len = usize::from(DEFAULT_FRAME_SAMPLES);
             for seq in 0..15u32 {
                 let pcm: Vec<i16> = (0..frame_len)
                     .map(|i| {
-                        let t = ((seq as usize) * frame_len + i) as f32 / DEFAULT_SAMPLE_RATE as f32;
+                        let t =
+                            ((seq as usize) * frame_len + i) as f32 / DEFAULT_SAMPLE_RATE as f32;
                         ((TAU * 1000.0 * t).sin() * 16384.0) as i16
                     })
                     .collect();
@@ -491,7 +854,6 @@ mod tests {
                 thread::sleep(Duration::from_millis(8));
             }
 
-            // Allow receiver thread to process
             thread::sleep(Duration::from_millis(60));
 
             let mut stats: DroidToMacStats = std::mem::zeroed();
@@ -504,11 +866,13 @@ mod tests {
                 stats.packets_received
             );
             assert_eq!(stats.packets_lost, 0);
+            assert_eq!(stats.rejected_untrusted_packets, 0);
             assert!((stats.gain - 1.25).abs() < 1e-4);
             assert!(c_buf_to_string(&stats.active_device)
                 .to_ascii_lowercase()
                 .contains("blackhole"));
             assert!(c_buf_to_string(&stats.peer_addr).starts_with("127.0.0.1:"));
+            assert_eq!(c_buf_to_string(&stats.peer_name), "Galaxy S26 Ultra");
 
             // Send graceful Disconnect and confirm transition back to Listening
             let disc = PacketHeader::control(
@@ -526,6 +890,7 @@ mod tests {
 
             assert_eq!(droidtomac_get_stats(handle, &mut stats), DROIDTOMAC_OK);
             assert_eq!(stats.state, ReceiverState::Listening as u32);
+            assert_eq!(c_buf_to_string(&stats.peer_name), "");
 
             assert_eq!(droidtomac_stop(handle), DROIDTOMAC_OK);
             assert_eq!(droidtomac_get_bound_port(handle), 0);

@@ -12,3 +12,6 @@ droidtomac-protocol = { path = "../droidtomac-protocol" }
 droidtomac-core = { path = "../droidtomac-core" }
 cpal.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+droidtomac-android-ffi = { path = "../droidtomac-android-ffi" }

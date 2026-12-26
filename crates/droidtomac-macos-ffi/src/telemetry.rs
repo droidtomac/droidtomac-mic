@@ -76,6 +76,7 @@ impl EngineError {
 struct StatusStrings {
     active_device: String,
     peer_addr: String,
+    peer_name: String,
     last_error: String,
 }
 
@@ -97,6 +98,7 @@ pub struct SharedTelemetry {
     pub packets_lost: AtomicU64,
     pub packets_reordered: AtomicU64,
     pub audio_underruns: AtomicU64,
+    pub rejected_untrusted_packets: AtomicU64,
     pub jitter_ms_bits: AtomicU32,
     pub target_ms_bits: AtomicU32,
     pub drift_ppm: AtomicI32,
@@ -130,6 +132,7 @@ impl SharedTelemetry {
             packets_lost: AtomicU64::new(0),
             packets_reordered: AtomicU64::new(0),
             audio_underruns: AtomicU64::new(0),
+            rejected_untrusted_packets: AtomicU64::new(0),
             jitter_ms_bits: AtomicU32::new(0.0_f32.to_bits()),
             target_ms_bits: AtomicU32::new(initial_target_ms.to_bits()),
             drift_ppm: AtomicI32::new(0),
@@ -159,6 +162,20 @@ impl SharedTelemetry {
         }
     }
 
+    pub fn set_peer_name(&self, name: impl Into<String>) {
+        if let Ok(mut s) = self.strings.lock() {
+            s.peer_name = name.into();
+        }
+    }
+
+    pub fn peer_name_snapshot(&self) -> String {
+        if let Ok(s) = self.strings.lock() {
+            s.peer_name.clone()
+        } else {
+            String::new()
+        }
+    }
+
     pub fn set_last_error(&self, err: impl Into<String>) {
         if let Ok(mut s) = self.strings.lock() {
             s.last_error = err.into();
@@ -169,15 +186,16 @@ impl SharedTelemetry {
         self.set_last_error(String::new());
     }
 
-    pub fn strings_snapshot(&self) -> (String, String, String) {
+    pub fn strings_snapshot(&self) -> (String, String, String, String) {
         if let Ok(s) = self.strings.lock() {
             (
                 s.active_device.clone(),
                 s.peer_addr.clone(),
+                s.peer_name.clone(),
                 s.last_error.clone(),
             )
         } else {
-            (String::new(), String::new(), String::new())
+            (String::new(), String::new(), String::new(), String::new())
         }
     }
 
@@ -188,10 +206,12 @@ impl SharedTelemetry {
         self.packets_lost.store(0, Ordering::Relaxed);
         self.packets_reordered.store(0, Ordering::Relaxed);
         self.audio_underruns.store(0, Ordering::Relaxed);
+        self.rejected_untrusted_packets.store(0, Ordering::Relaxed);
         self.jitter_ms_bits
             .store(0.0_f32.to_bits(), Ordering::Relaxed);
         self.drift_ppm.store(0, Ordering::Relaxed);
         self.meter.reset();
         self.set_peer_addr(String::new());
+        self.set_peer_name(String::new());
     }
 }

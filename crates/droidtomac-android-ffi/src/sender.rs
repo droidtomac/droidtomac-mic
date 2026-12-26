@@ -1,18 +1,23 @@
-//! Zero-GC-friendly UDP audio sender engine for Android.
+//! Zero-GC-friendly UDP audio sender engine for Android with 4-digit PIN
+//! pairing and trusted fast-reconnect handshake support.
 //!
-//! Pure Rust implementation so the full framing, metering, mute, heartbeat,
-//! and UDP loopback path is unit-tested via `cargo test` without a JVM.
+//! Pure Rust implementation so the full pairing state machine, framing,
+//! metering, mute, heartbeat, revocation, and UDP loopback path is unit-tested
+//! via `cargo test` without a JVM.
 
 use droidtomac_core::AtomicLevelMeter;
 use droidtomac_protocol::{
-    encode_audio_pcm16, encode_control, PacketHeader, PacketType, DEFAULT_CHANNELS,
-    DEFAULT_SAMPLE_RATE, HEADER_SIZE, MAX_PACKET_SIZE, MAX_PCM16_SAMPLES, MAX_SAMPLE_RATE,
-    MIN_SAMPLE_RATE,
+    decode_packet, encode_audio_pcm16, encode_control, encode_pair_pin_submit, encode_pair_request,
+    hex_encode_16, parse_pin_code, truncate_utf8_name, PacketHeader, PacketType,
+    PairApprovedPayload, PairPinInvalidPayload, PairPinRequiredPayload, PairRejectReason,
+    PairRejectedPayload, DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE, HEADER_SIZE, MAX_PACKET_SIZE,
+    MAX_PCM16_SAMPLES, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, PAIR_ID_LEN, PAIR_TOKEN_LEN,
 };
+use std::io::ErrorKind;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 /// Error codes returned across JNI.
@@ -21,6 +26,26 @@ pub const ERR_INVALID_ARG: i32 = -2;
 pub const ERR_NOT_CONNECTED: i32 = -3;
 pub const ERR_NETWORK: i32 = -4;
 pub const ERR_INTERNAL: i32 = -5;
+pub const ERR_REVOKED: i32 = -6;
+
+/// Pairing poll status codes returned by `nativePollPairing`.
+pub const PAIR_STATUS_WAITING: i32 = 0;
+pub const PAIR_STATUS_PIN_REQUIRED: i32 = 1;
+pub const PAIR_STATUS_APPROVED: i32 = 2;
+pub const PAIR_STATUS_PIN_INVALID: i32 = 3;
+pub const PAIR_STATUS_REJECTED_CANCELLED: i32 = 4;
+pub const PAIR_STATUS_REJECTED_TOO_MANY_ATTEMPTS: i32 = 5;
+pub const PAIR_STATUS_TIMED_OUT: i32 = 6;
+pub const PAIR_STATUS_REVOKED: i32 = 7;
+
+/// Retransmission interval for `PairRequest` while awaiting Mac response.
+const PAIR_REQUEST_RETX_INTERVAL: Duration = Duration::from_millis(600);
+
+/// Overall timeout waiting for Mac response to `PairRequest`.
+const PAIR_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Client-side safety timeout while user enters the 4-digit PIN (Mac expires at 60s).
+const PAIR_PIN_WAIT_TIMEOUT: Duration = Duration::from_secs(65);
 
 /// Fixed scratch chunk size (in PCM16 samples) for zero-allocation JNI reads.
 pub const JNI_SCRATCH_LEN: usize = 4096;
@@ -35,11 +60,14 @@ pub enum SenderError {
     #[error("invalid argument: {0}")]
     InvalidArg(&'static str),
 
-    #[error("sender is not connected")]
+    #[error("sender is not connected or pairing not yet approved")]
     NotConnected,
 
     #[error("network error: {0}")]
     Network(String),
+
+    #[error("device trust was revoked by Mac")]
+    Revoked,
 }
 
 impl SenderError {
@@ -48,8 +76,91 @@ impl SenderError {
             Self::InvalidArg(_) => ERR_INVALID_ARG,
             Self::NotConnected => ERR_NOT_CONNECTED,
             Self::Network(_) => ERR_NETWORK,
+            Self::Revoked => ERR_REVOKED,
         }
     }
+}
+
+/// Result returned by [`AndroidSenderEngine::poll_pairing`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PairPollResult {
+    /// Still waiting for Mac response (`PairRequest` or `PairPinSubmit` in flight).
+    Waiting,
+    /// Mac generated a 4-digit PIN and requires user input on Android.
+    PinRequired { remaining_attempts: u8 },
+    /// Mac approved streaming; Android may now call `send_pcm16` and persist `(mac_id, auth_token)`.
+    Approved {
+        mac_id: [u8; PAIR_ID_LEN],
+        auth_token: [u8; PAIR_TOKEN_LEN],
+    },
+    /// User submitted an incorrect PIN; retries still remain.
+    PinInvalid { remaining_attempts: u8 },
+    /// Mac user cancelled the pending pairing request.
+    RejectedCancelled,
+    /// Client exhausted all 5 PIN attempts.
+    RejectedTooManyAttempts,
+    /// Pairing request or 60-second PIN timed out.
+    TimedOut,
+    /// Mac owner revoked trust for this device.
+    Revoked,
+}
+
+impl PairPollResult {
+    /// Map to the JNI integer status code documented in `docs/JNI_CONTRACT.md`.
+    pub fn status_code(&self) -> i32 {
+        match self {
+            Self::Waiting => PAIR_STATUS_WAITING,
+            Self::PinRequired { .. } => PAIR_STATUS_PIN_REQUIRED,
+            Self::Approved { .. } => PAIR_STATUS_APPROVED,
+            Self::PinInvalid { .. } => PAIR_STATUS_PIN_INVALID,
+            Self::RejectedCancelled => PAIR_STATUS_REJECTED_CANCELLED,
+            Self::RejectedTooManyAttempts => PAIR_STATUS_REJECTED_TOO_MANY_ATTEMPTS,
+            Self::TimedOut => PAIR_STATUS_TIMED_OUT,
+            Self::Revoked => PAIR_STATUS_REVOKED,
+        }
+    }
+
+    /// Optional `(outStrings[0], outStrings[1])` values to populate for JNI callers.
+    pub fn output_strings(&self) -> (Option<String>, Option<String>) {
+        match self {
+            Self::PinRequired { remaining_attempts } | Self::PinInvalid { remaining_attempts } => {
+                (Some(remaining_attempts.to_string()), None)
+            }
+            Self::Approved { mac_id, auth_token } => (
+                Some(hex_encode_16(mac_id)),
+                Some(hex_encode_16(auth_token)),
+            ),
+            _ => (None, None),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum PairingState {
+    Idle,
+    Requesting {
+        started_at: Instant,
+        last_tx_at: Instant,
+    },
+    PinRequired {
+        remaining_attempts: u8,
+        started_at: Instant,
+    },
+    PinSubmitting {
+        started_at: Instant,
+    },
+    PinInvalid {
+        remaining_attempts: u8,
+        started_at: Instant,
+    },
+    Approved {
+        mac_id: [u8; PAIR_ID_LEN],
+        auth_token: [u8; PAIR_TOKEN_LEN],
+    },
+    RejectedCancelled,
+    RejectedTooManyAttempts,
+    TimedOut,
+    Revoked,
 }
 
 /// Snapshot of sender telemetry written to Android's pre-allocated `FloatArray`.
@@ -101,7 +212,7 @@ impl SenderAtomics {
     }
 }
 
-/// Pre-allocated transmit state (never allocates inside `send_pcm16` or `send_heartbeat`).
+/// Pre-allocated transmit/receive state (never allocates inside `send_pcm16` or `send_heartbeat`).
 struct SenderCore {
     socket: Option<UdpSocket>,
     session_id: u32,
@@ -113,7 +224,13 @@ struct SenderCore {
     pending_len: usize,
     zero_frame: [i16; MAX_PCM16_SAMPLES],
     tx_buf: [u8; MAX_PACKET_SIZE],
+    rx_buf: [u8; MAX_PACKET_SIZE],
     jni_scratch: Vec<i16>,
+    // Pairing context
+    pairing_state: PairingState,
+    client_id: [u8; PAIR_ID_LEN],
+    saved_token: [u8; PAIR_TOKEN_LEN],
+    device_name: String,
 }
 
 impl SenderCore {
@@ -129,7 +246,12 @@ impl SenderCore {
             pending_len: 0,
             zero_frame: [0; MAX_PCM16_SAMPLES],
             tx_buf: [0; MAX_PACKET_SIZE],
+            rx_buf: [0; MAX_PACKET_SIZE],
             jni_scratch: vec![0; JNI_SCRATCH_LEN],
+            pairing_state: PairingState::Idle,
+            client_id: [0u8; PAIR_ID_LEN],
+            saved_token: [0u8; PAIR_TOKEN_LEN],
+            device_name: String::new(),
         }
     }
 }
@@ -154,6 +276,45 @@ fn next_session_id() -> u32 {
     }
 }
 
+fn resolve_and_connect_udp(host: &str, port: u16) -> Result<UdpSocket, SenderError> {
+    let trimmed = host.trim();
+    if trimmed.is_empty() || port == 0 {
+        return Err(SenderError::InvalidArg(
+            "host must be non-empty and port > 0",
+        ));
+    }
+    let target_addr: SocketAddr = (trimmed, port)
+        .to_socket_addrs()
+        .map_err(|e| SenderError::Network(format!("resolve failed: {e}")))?
+        .next()
+        .ok_or_else(|| SenderError::Network("no socket address resolved".to_string()))?;
+
+    let bind_addr = if target_addr.is_ipv6() {
+        "[::]:0"
+    } else {
+        "0.0.0.0:0"
+    };
+    let socket = UdpSocket::bind(bind_addr)
+        .map_err(|e| SenderError::Network(format!("bind failed: {e}")))?;
+    socket
+        .connect(target_addr)
+        .map_err(|e| SenderError::Network(format!("connect failed: {e}")))?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|e| SenderError::Network(format!("set_nonblocking failed: {e}")))?;
+    Ok(socket)
+}
+
+fn validate_sample_rate(sample_rate: u32) -> Result<u32, SenderError> {
+    if sample_rate == 0 {
+        Ok(DEFAULT_SAMPLE_RATE)
+    } else if (MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&sample_rate) {
+        Ok(sample_rate)
+    } else {
+        Err(SenderError::InvalidArg("sample_rate out of valid range"))
+    }
+}
+
 /// Thread-safe Android UDP audio sender handle.
 pub struct AndroidSenderEngine {
     atomics: SenderAtomics,
@@ -174,39 +335,11 @@ impl AndroidSenderEngine {
         }
     }
 
-    /// Connect to `host:port` using `sample_rate` Hz mono PCM16 (pass `0` for 48 kHz default).
+    /// Legacy direct UDP connect (preserved for backwards compatibility).
+    /// Prefer [`Self::start_pairing`] for authenticated pairing with macOS receivers.
     pub fn connect(&self, host: &str, port: u16, sample_rate: u32) -> Result<(), SenderError> {
-        let trimmed = host.trim();
-        if trimmed.is_empty() || port == 0 {
-            return Err(SenderError::InvalidArg("host must be non-empty and port > 0"));
-        }
-        let sr = if sample_rate == 0 {
-            DEFAULT_SAMPLE_RATE
-        } else if (MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&sample_rate) {
-            sample_rate
-        } else {
-            return Err(SenderError::InvalidArg("sample_rate out of valid range"));
-        };
-
-        let target_addr: SocketAddr = (trimmed, port)
-            .to_socket_addrs()
-            .map_err(|e| SenderError::Network(format!("resolve failed: {e}")))?
-            .next()
-            .ok_or_else(|| SenderError::Network("no socket address resolved".to_string()))?;
-
-        let bind_addr = if target_addr.is_ipv6() {
-            "[::]:0"
-        } else {
-            "0.0.0.0:0"
-        };
-        let socket = UdpSocket::bind(bind_addr)
-            .map_err(|e| SenderError::Network(format!("bind failed: {e}")))?;
-        socket
-            .connect(target_addr)
-            .map_err(|e| SenderError::Network(format!("connect failed: {e}")))?;
-        socket
-            .set_nonblocking(true)
-            .map_err(|e| SenderError::Network(format!("set_nonblocking failed: {e}")))?;
+        let sr = validate_sample_rate(sample_rate)?;
+        let socket = resolve_and_connect_udp(host, port)?;
 
         let mut core = self
             .core
@@ -223,23 +356,190 @@ impl AndroidSenderEngine {
         core.sample_rate = sr;
         core.frame_samples = frame_samples_for_rate(sr);
         core.pending_len = 0;
+        core.pairing_state = PairingState::Idle;
 
         self.atomics.reset_session_counters();
         self.atomics.connected.store(true, Ordering::Release);
 
-        // Send an initial Heartbeat so macOS recognizes the session right away
+        // Send an initial Heartbeat so receiver recognizes the session right away
         let _ = Self::send_heartbeat_locked(&mut core, &self.atomics);
         Ok(())
     }
 
+    /// Start the 4-digit PIN pairing or trusted-token fast-reconnect handshake with a Mac receiver.
+    ///
+    /// Audio streaming (`send_pcm16` / `send_heartbeat`) remains strictly blocked until
+    /// [`Self::poll_pairing`] receives [`PairPollResult::Approved`].
+    pub fn start_pairing(
+        &self,
+        host: &str,
+        port: u16,
+        sample_rate: u32,
+        client_id: [u8; PAIR_ID_LEN],
+        device_name: &str,
+        saved_token: [u8; PAIR_TOKEN_LEN],
+    ) -> Result<(), SenderError> {
+        if client_id == [0u8; PAIR_ID_LEN] {
+            return Err(SenderError::InvalidArg("client_id must be non-zero"));
+        }
+        let sr = validate_sample_rate(sample_rate)?;
+        let socket = resolve_and_connect_udp(host, port)?;
+        let clean_name = truncate_utf8_name(device_name.trim()).to_string();
+
+        let mut core = self
+            .core
+            .lock()
+            .map_err(|_| SenderError::Network("sender mutex poisoned".to_string()))?;
+
+        // Cleanly disconnect any prior session first
+        if self.atomics.connected.load(Ordering::Acquire) {
+            Self::send_disconnect_locked(&mut core);
+        }
+        self.atomics.connected.store(false, Ordering::Release);
+        self.atomics.reset_session_counters();
+
+        core.socket = Some(socket);
+        core.session_id = 0;
+        core.seq = 0;
+        core.timestamp_samples = 0;
+        core.sample_rate = sr;
+        core.frame_samples = frame_samples_for_rate(sr);
+        core.pending_len = 0;
+        core.client_id = client_id;
+        core.saved_token = saved_token;
+        core.device_name = clean_name;
+
+        let now = Instant::now();
+        core.pairing_state = PairingState::Requesting {
+            started_at: now,
+            last_tx_at: now,
+        };
+
+        Self::send_pair_request_locked(&mut core)?;
+        Ok(())
+    }
+
+    /// Submit a 4-digit ASCII PIN code (`"0000"`..=`"9999"`) to the Mac receiver.
+    pub fn submit_pair_pin(&self, pin_code: &str) -> Result<(), SenderError> {
+        let pin = parse_pin_code(pin_code.trim())
+            .ok_or(SenderError::InvalidArg("pin_code must be 4 ASCII digits"))?;
+
+        let mut core = self
+            .core
+            .lock()
+            .map_err(|_| SenderError::Network("sender mutex poisoned".to_string()))?;
+
+        let started_at = match core.pairing_state {
+            PairingState::PinRequired { started_at, .. }
+            | PairingState::PinInvalid { started_at, .. } => started_at,
+            _ => {
+                return Err(SenderError::InvalidArg(
+                    "sender is not awaiting a 4-digit PIN",
+                ));
+            }
+        };
+
+        if core.socket.is_none() {
+            return Err(SenderError::NotConnected);
+        }
+
+        let client_id = core.client_id;
+        let len = encode_pair_pin_submit(&client_id, &pin, &mut core.tx_buf)
+            .map_err(|e| SenderError::Network(e.to_string()))?;
+        let sock = core.socket.as_ref().ok_or(SenderError::NotConnected)?;
+        sock.send(&core.tx_buf[..len])
+            .map_err(|e| SenderError::Network(e.to_string()))?;
+
+        core.pairing_state = PairingState::PinSubmitting { started_at };
+        Ok(())
+    }
+
+    /// Poll pairing handshake progress (and detect mid-stream revocation while streaming).
+    ///
+    /// Non-blocking: drains all pending UDP control replies from the Mac, retransmits
+    /// `PairRequest` every ~600 ms while waiting (up to 30 s), and updates authorization state.
+    pub fn poll_pairing(&self) -> Result<PairPollResult, SenderError> {
+        let mut core = self
+            .core
+            .lock()
+            .map_err(|_| SenderError::Network("sender mutex poisoned".to_string()))?;
+
+        if matches!(core.pairing_state, PairingState::Idle) {
+            return Err(SenderError::NotConnected);
+        }
+
+        Self::drain_control_packets_locked(&mut core, &self.atomics);
+
+        // Retransmit PairRequest or apply timeouts after draining incoming replies
+        let now = Instant::now();
+        match core.pairing_state.clone() {
+            PairingState::Requesting {
+                started_at,
+                last_tx_at,
+            } => {
+                if now.saturating_duration_since(started_at) >= PAIR_REQUEST_TIMEOUT {
+                    core.pairing_state = PairingState::TimedOut;
+                    core.socket = None;
+                    self.atomics.connected.store(false, Ordering::Release);
+                } else if now.saturating_duration_since(last_tx_at) >= PAIR_REQUEST_RETX_INTERVAL {
+                    let _ = Self::send_pair_request_locked(&mut core);
+                    core.pairing_state = PairingState::Requesting {
+                        started_at,
+                        last_tx_at: now,
+                    };
+                }
+            }
+            PairingState::PinRequired { started_at, .. }
+            | PairingState::PinInvalid { started_at, .. }
+            | PairingState::PinSubmitting { started_at }
+                if now.saturating_duration_since(started_at) >= PAIR_PIN_WAIT_TIMEOUT =>
+            {
+                core.pairing_state = PairingState::TimedOut;
+                core.socket = None;
+                self.atomics.connected.store(false, Ordering::Release);
+            }
+            _ => {}
+        }
+
+        let res = match &core.pairing_state {
+            PairingState::Idle => return Err(SenderError::NotConnected),
+            PairingState::Requesting { .. } | PairingState::PinSubmitting { .. } => {
+                PairPollResult::Waiting
+            }
+            PairingState::PinRequired {
+                remaining_attempts, ..
+            } => PairPollResult::PinRequired {
+                remaining_attempts: *remaining_attempts,
+            },
+            PairingState::PinInvalid {
+                remaining_attempts, ..
+            } => PairPollResult::PinInvalid {
+                remaining_attempts: *remaining_attempts,
+            },
+            PairingState::Approved { mac_id, auth_token } => PairPollResult::Approved {
+                mac_id: *mac_id,
+                auth_token: *auth_token,
+            },
+            PairingState::RejectedCancelled => PairPollResult::RejectedCancelled,
+            PairingState::RejectedTooManyAttempts => PairPollResult::RejectedTooManyAttempts,
+            PairingState::TimedOut => PairPollResult::TimedOut,
+            PairingState::Revoked => PairPollResult::Revoked,
+        };
+        Ok(res)
+    }
+
     /// Gracefully send a `Disconnect` packet (twice for UDP reliability) and close the socket.
     pub fn disconnect(&self) {
-        self.atomics.connected.store(false, Ordering::Release);
+        let was_connected = self.atomics.connected.swap(false, Ordering::AcqRel);
         self.atomics.meter.reset();
         if let Ok(mut core) = self.core.lock() {
-            Self::send_disconnect_locked(&mut core);
+            if was_connected {
+                Self::send_disconnect_locked(&mut core);
+            }
             core.socket = None;
+            core.session_id = 0;
             core.pending_len = 0;
+            core.pairing_state = PairingState::Idle;
         }
     }
 
@@ -257,6 +557,7 @@ impl AndroidSenderEngine {
 
     /// Frame `pcm` mono PCM16 samples into 10 ms UDP packets and transmit without heap allocations.
     ///
+    /// Strictly blocked (returns [`SenderError::NotConnected`]) until pairing is approved.
     /// Returns the number of UDP audio packets transmitted (`>= 0`).
     pub fn send_pcm16(&self, pcm: &[i16]) -> Result<usize, SenderError> {
         if !self.atomics.connected.load(Ordering::Acquire) {
@@ -280,7 +581,8 @@ impl AndroidSenderEngine {
         Self::send_pcm16_locked(&mut core, &self.atomics, pcm, muted)
     }
 
-    /// Transmit a `Heartbeat` control packet without allocating.
+    /// Transmit a `Heartbeat` control packet without allocating and poll non-blockingly
+    /// for mid-stream `PairRejected(Revoked)` notifications from Mac.
     pub fn send_heartbeat(&self) -> Result<(), SenderError> {
         if !self.atomics.connected.load(Ordering::Acquire) {
             return Err(SenderError::NotConnected);
@@ -289,6 +591,16 @@ impl AndroidSenderEngine {
             .core
             .lock()
             .map_err(|_| SenderError::Network("sender mutex poisoned".to_string()))?;
+
+        // Drain control packets to detect mid-stream trust revocation immediately (zero alloc)
+        Self::drain_control_packets_locked(&mut core, &self.atomics);
+        if matches!(core.pairing_state, PairingState::Revoked) {
+            return Err(SenderError::Revoked);
+        }
+        if !self.atomics.connected.load(Ordering::Acquire) {
+            return Err(SenderError::NotConnected);
+        }
+
         Self::send_heartbeat_locked(&mut core, &self.atomics)
     }
 
@@ -343,7 +655,6 @@ impl AndroidSenderEngine {
                 }
             }
 
-            // Split borrow: transmit directly from jni_scratch via temporary index loop
             match Self::send_jni_scratch_locked(&mut core, &self.atomics, chunk_len, muted) {
                 Ok(n) => total_sent += n,
                 Err(e) => return Ok(Err(e)),
@@ -361,14 +672,127 @@ impl AndroidSenderEngine {
         Ok(Ok(total_sent))
     }
 
+    fn send_pair_request_locked(core: &mut SenderCore) -> Result<(), SenderError> {
+        let len = encode_pair_request(
+            core.sample_rate,
+            &core.client_id,
+            &core.saved_token,
+            &core.device_name,
+            &mut core.tx_buf,
+        )
+        .map_err(|e| SenderError::Network(e.to_string()))?;
+        let sock = core.socket.as_ref().ok_or(SenderError::NotConnected)?;
+        sock.send(&core.tx_buf[..len])
+            .map_err(|e| SenderError::Network(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Non-blocking drain of incoming UDP control packets (zero heap allocations).
+    fn drain_control_packets_locked(core: &mut SenderCore, atomics: &SenderAtomics) {
+        // Bound iterations per poll to prevent starvation under a packet flood
+        for _ in 0..32 {
+            let recv_res = match core.socket.as_ref() {
+                Some(sock) => sock.recv(&mut core.rx_buf),
+                None => break,
+            };
+            let n = match recv_res {
+                Ok(n) => n,
+                Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {
+                    break;
+                }
+                Err(_) => break,
+            };
+
+            let Ok(pkt) = decode_packet(&core.rx_buf[..n]) else {
+                continue;
+            };
+
+            match pkt.header.packet_type {
+                PacketType::PairPinRequired => {
+                    if let Ok(req) = PairPinRequiredPayload::decode(&pkt) {
+                        if req.client_id == core.client_id {
+                            if let PairingState::Requesting { started_at, .. }
+                            | PairingState::PinRequired { started_at, .. } = core.pairing_state
+                            {
+                                core.pairing_state = PairingState::PinRequired {
+                                    remaining_attempts: req.remaining_attempts,
+                                    started_at,
+                                };
+                            }
+                        }
+                    }
+                }
+                PacketType::PairPinInvalid => {
+                    if let Ok(inv) = PairPinInvalidPayload::decode(&pkt) {
+                        if inv.client_id == core.client_id {
+                            if let PairingState::PinSubmitting { started_at }
+                            | PairingState::PinRequired { started_at, .. }
+                            | PairingState::PinInvalid { started_at, .. } = core.pairing_state
+                            {
+                                core.pairing_state = PairingState::PinInvalid {
+                                    remaining_attempts: inv.remaining_attempts,
+                                    started_at,
+                                };
+                            }
+                        }
+                    }
+                }
+                PacketType::PairApproved => {
+                    if let Ok(app) = PairApprovedPayload::decode(&pkt) {
+                        if app.client_id == core.client_id
+                            && app.authorized_session_id != 0
+                            && app.auth_token != [0u8; PAIR_TOKEN_LEN]
+                        {
+                            let already_approved = matches!(
+                                core.pairing_state,
+                                PairingState::Approved { .. }
+                            );
+                            if !already_approved {
+                                core.session_id = app.authorized_session_id;
+                                core.seq = 0;
+                                core.timestamp_samples = 0;
+                                core.pending_len = 0;
+                                core.pairing_state = PairingState::Approved {
+                                    mac_id: app.mac_id,
+                                    auth_token: app.auth_token,
+                                };
+                                atomics.reset_session_counters();
+                                atomics.connected.store(true, Ordering::Release);
+                            }
+                        }
+                    }
+                }
+                PacketType::PairRejected => {
+                    if let Ok(rej) = PairRejectedPayload::decode(&pkt) {
+                        if rej.client_id == core.client_id {
+                            core.pairing_state = match rej.reason {
+                                PairRejectReason::CancelledByMac => PairingState::RejectedCancelled,
+                                PairRejectReason::Timeout => PairingState::TimedOut,
+                                PairRejectReason::Revoked => PairingState::Revoked,
+                                PairRejectReason::TooManyAttempts => {
+                                    PairingState::RejectedTooManyAttempts
+                                }
+                            };
+                            atomics.connected.store(false, Ordering::Release);
+                            atomics.meter.reset();
+                            core.socket = None;
+                            core.session_id = 0;
+                            core.pending_len = 0;
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn send_jni_scratch_locked(
         core: &mut SenderCore,
         atomics: &SenderAtomics,
         chunk_len: usize,
         muted: bool,
     ) -> Result<usize, SenderError> {
-        // Temporarily swap out `jni_scratch`? No — copy through `pending_pcm` or send slices.
-        // We keep zero allocations by stepping through `jni_scratch` indices cleanly.
         if core.socket.is_none() {
             return Err(SenderError::NotConnected);
         }
@@ -531,6 +955,9 @@ impl AndroidSenderEngine {
         let Some(sock) = core.socket.as_ref() else {
             return;
         };
+        if core.session_id == 0 {
+            return;
+        }
         let header = PacketHeader::control(
             PacketType::Disconnect,
             core.session_id,
@@ -550,9 +977,11 @@ impl AndroidSenderEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use droidtomac_protocol::{decode_packet, DEFAULT_FRAME_SAMPLES};
+    use droidtomac_protocol::{
+        encode_pair_approved, encode_pair_pin_invalid, encode_pair_pin_required,
+        encode_pair_rejected, PairPinSubmitPayload, PairRequestPayload, DEFAULT_FRAME_SAMPLES,
+    };
     use std::f32::consts::TAU;
-    use std::time::Duration;
 
     #[test]
     fn loopback_audio_framing_mute_heartbeat_and_disconnect() {
@@ -659,5 +1088,135 @@ mod tests {
             assert_eq!(pkt.header.seq, seq);
         }
         assert!(engine.stats().rms > 0.2);
+    }
+
+    #[test]
+    fn sender_pairing_state_machine_blocks_audio_until_approved_and_handles_revocation() {
+        let mac_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        mac_sock
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        let port = mac_sock.local_addr().unwrap().port();
+
+        let client_id = [0x12u8; 16];
+        let mac_id = [0x34u8; 16];
+        let auth_token = [0x56u8; 16];
+        let session_id = 0x789A_BCDEu32;
+
+        let sender = AndroidSenderEngine::new();
+        sender
+            .start_pairing(
+                "127.0.0.1",
+                port,
+                48_000,
+                client_id,
+                "Pixel 10 Pro",
+                [0u8; 16],
+            )
+            .unwrap();
+
+        // Audio MUST be strictly blocked prior to approval
+        assert!(matches!(
+            sender.send_pcm16(&[1000i16; 480]),
+            Err(SenderError::NotConnected)
+        ));
+        assert!(!sender.stats().connected);
+
+        // Receive PairRequest on mock Mac socket
+        let mut buf = [0u8; MAX_PACKET_SIZE];
+        let (n, client_addr) = mac_sock.recv_from(&mut buf).unwrap();
+        let pkt = decode_packet(&buf[..n]).unwrap();
+        let req = PairRequestPayload::decode(&pkt).unwrap();
+        assert_eq!(req.client_id, client_id);
+        assert_eq!(req.auth_token, [0u8; 16]);
+        assert_eq!(req.device_name, "Pixel 10 Pro");
+
+        let poll_until = |sender: &AndroidSenderEngine, expected: PairPollResult| {
+            let deadline = Instant::now() + Duration::from_millis(500);
+            loop {
+                let got = sender.poll_pairing().unwrap();
+                if got == expected {
+                    return;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "timed out waiting for {expected:?}, got {got:?}"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+
+        // Reply PairPinRequired(5)
+        let n = encode_pair_pin_required(&client_id, 5, &mut buf).unwrap();
+        mac_sock.send_to(&buf[..n], client_addr).unwrap();
+        poll_until(
+            &sender,
+            PairPollResult::PinRequired {
+                remaining_attempts: 5,
+            },
+        );
+
+        // Invalid PIN format rejected locally
+        assert!(matches!(
+            sender.submit_pair_pin("12ab"),
+            Err(SenderError::InvalidArg(_))
+        ));
+
+        // Submit wrong PIN -> Mac replies PairPinInvalid(4)
+        sender.submit_pair_pin("0000").unwrap();
+        assert_eq!(sender.poll_pairing().unwrap(), PairPollResult::Waiting);
+        let (n, _) = mac_sock.recv_from(&mut buf).unwrap();
+        let submit = PairPinSubmitPayload::decode(&decode_packet(&buf[..n]).unwrap()).unwrap();
+        assert_eq!(&submit.pin, b"0000");
+
+        let n = encode_pair_pin_invalid(&client_id, 4, &mut buf).unwrap();
+        mac_sock.send_to(&buf[..n], client_addr).unwrap();
+        poll_until(
+            &sender,
+            PairPollResult::PinInvalid {
+                remaining_attempts: 4,
+            },
+        );
+        assert!(matches!(
+            sender.send_pcm16(&[1000i16; 480]),
+            Err(SenderError::NotConnected)
+        ));
+
+        // Submit correct PIN -> Mac replies PairApproved
+        sender.submit_pair_pin("4829").unwrap();
+        let (n, _) = mac_sock.recv_from(&mut buf).unwrap();
+        let submit2 = PairPinSubmitPayload::decode(&decode_packet(&buf[..n]).unwrap()).unwrap();
+        assert_eq!(&submit2.pin, b"4829");
+
+        let n = encode_pair_approved(&client_id, &mac_id, &auth_token, session_id, &mut buf)
+            .unwrap();
+        mac_sock.send_to(&buf[..n], client_addr).unwrap();
+        poll_until(
+            &sender,
+            PairPollResult::Approved { mac_id, auth_token },
+        );
+        assert!(sender.stats().connected);
+
+        // Audio now flows stamped with authorized_session_id
+        assert_eq!(sender.send_pcm16(&[2000i16; 480]).unwrap(), 1);
+        let (n, _) = mac_sock.recv_from(&mut buf).unwrap();
+        let audio = decode_packet(&buf[..n]).unwrap();
+        assert_eq!(audio.header.packet_type, PacketType::Audio);
+        assert_eq!(audio.header.session_id, session_id);
+
+        // Mid-stream revocation detected via send_heartbeat & poll_pairing
+        let n = encode_pair_rejected(&client_id, PairRejectReason::Revoked, &mut buf).unwrap();
+        mac_sock.send_to(&buf[..n], client_addr).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+        assert!(matches!(
+            sender.send_heartbeat(),
+            Err(SenderError::Revoked)
+        ));
+        assert!(!sender.stats().connected);
+        assert_eq!(sender.poll_pairing().unwrap(), PairPollResult::Revoked);
+        assert!(matches!(
+            sender.send_pcm16(&[2000i16; 480]),
+            Err(SenderError::NotConnected)
+        ));
     }
 }

@@ -52,32 +52,52 @@ typedef struct DroidToMacDeviceList {
 } DroidToMacDeviceList;
 
 /* =========================================================================
+ * Pairing & Trusted Device Descriptors
+ * ========================================================================= */
+typedef struct DroidToMacPendingPairPin {
+    char     client_id_hex[33];  /* NUL-terminated 32-char lowercase hex UUID */
+    char     device_name[65];    /* NUL-terminated UTF-8 device name (<= 64 bytes) */
+    char     peer_addr[64];      /* NUL-terminated UTF-8 "ip:port" */
+    char     pin_code[5];        /* NUL-terminated 4 ASCII digits, e.g. "4829" */
+    uint8_t  remaining_attempts; /* Remaining PIN verification attempts (1..=5) */
+    uint32_t expires_in_secs;    /* Remaining seconds until PIN expires (0..=60) */
+} DroidToMacPendingPairPin;
+
+typedef struct DroidToMacTrustedDevice {
+    char client_id_hex[33];      /* NUL-terminated 32-char lowercase hex UUID */
+    char auth_token_hex[33];     /* NUL-terminated 32-char lowercase hex secret */
+    char device_name[65];        /* NUL-terminated UTF-8 device name (<= 64 bytes) */
+} DroidToMacTrustedDevice;
+
+/* =========================================================================
  * Live Telemetry Snapshot
  * ========================================================================= */
 typedef struct DroidToMacStats {
-    uint32_t state;              /* DroidToMacState */
-    uint16_t bound_port;         /* Bound UDP port (0 if stopped) */
-    uint8_t  muted;              /* 0 = unmuted, 1 = muted */
+    uint32_t state;                      /* DroidToMacState */
+    uint16_t bound_port;                 /* Bound UDP port (0 if stopped) */
+    uint8_t  muted;                      /* 0 = unmuted, 1 = muted */
     uint8_t  _pad0;
-    float    gain;               /* Linear gain multiplier [0.0, 4.0] */
-    float    rms;                /* Output RMS level [0.0, 1.0] */
-    float    peak;               /* Output Peak level [0.0, 1.0] */
-    float    rms_dbfs;           /* Output RMS in dBFS [-96.0, 0.0] */
-    float    peak_dbfs;          /* Output Peak in dBFS [-96.0, 0.0] */
+    float    gain;                       /* Linear gain multiplier [0.0, 4.0] */
+    float    rms;                        /* Output RMS level [0.0, 1.0] */
+    float    peak;                       /* Output Peak level [0.0, 1.0] */
+    float    rms_dbfs;                   /* Output RMS in dBFS [-96.0, 0.0] */
+    float    peak_dbfs;                  /* Output Peak in dBFS [-96.0, 0.0] */
     uint64_t packets_received;
     uint64_t packets_lost;
     uint64_t packets_reordered;
     uint64_t audio_underruns;
-    float    jitter_ms;          /* Measured RFC 3550 arrival jitter (ms) */
-    float    buffer_ms;          /* Current ring buffer fill (ms) */
-    float    target_buffer_ms;   /* Adaptive target buffer depth (ms) */
-    int32_t  drift_ppm;          /* Clock drift compensation (ppm) */
-    uint32_t output_sample_rate; /* Active CoreAudio output rate (Hz) */
-    uint16_t output_channels;    /* Active CoreAudio output channel count */
+    uint64_t rejected_untrusted_packets; /* Dropped unauthorized Audio/Heartbeat packets */
+    float    jitter_ms;                  /* Measured RFC 3550 arrival jitter (ms) */
+    float    buffer_ms;                  /* Current ring buffer fill (ms) */
+    float    target_buffer_ms;           /* Adaptive target buffer depth (ms) */
+    int32_t  drift_ppm;                  /* Clock drift compensation (ppm) */
+    uint32_t output_sample_rate;         /* Active CoreAudio output rate (Hz) */
+    uint16_t output_channels;            /* Active CoreAudio output channel count */
     uint16_t _pad1;
-    char     active_device[128]; /* NUL-terminated UTF-8 active output name */
-    char     peer_addr[64];      /* NUL-terminated UTF-8 "ip:port" or "" */
-    char     last_error[256];    /* NUL-terminated UTF-8 last error or "" */
+    char     active_device[128];         /* NUL-terminated UTF-8 active output name */
+    char     peer_addr[64];              /* NUL-terminated UTF-8 "ip:port" or "" */
+    char     peer_name[65];              /* NUL-terminated UTF-8 connected phone name or "" */
+    char     last_error[256];            /* NUL-terminated UTF-8 last error or "" */
 } DroidToMacStats;
 
 /* =========================================================================
@@ -143,6 +163,100 @@ int32_t droidtomac_set_gain(DroidToMacHandle *handle, float gain);
 int32_t droidtomac_set_output_device(
     DroidToMacHandle *handle,
     const char *device_name_utf8
+);
+
+/* =========================================================================
+ * Trusted Pairing & 4-Digit PIN Verification
+ * ========================================================================= */
+
+/**
+ * Set this Mac's stable 128-bit identity (32-char hex string, non-zero).
+ * Swift should persist a generated UUID in UserDefaults, pass it here, and
+ * advertise the same hex string in the Bonjour TXT record `id=<mac_id_hex>`.
+ */
+int32_t droidtomac_set_mac_id(
+    DroidToMacHandle *handle,
+    const char *mac_id_hex
+);
+
+/**
+ * Read the active 32-char lowercase hex Mac ID into `out_hex_buf`.
+ * `out_buf_len` must be at least 33 bytes (32 hex chars + NUL).
+ */
+int32_t droidtomac_get_mac_id(
+    const DroidToMacHandle *handle,
+    char *out_hex_buf,
+    size_t out_buf_len
+);
+
+/**
+ * Register or update a trusted Android device so it can reconnect with zero PIN prompt.
+ * `client_id_hex` and `auth_token_hex` must be 32-char non-zero hex strings.
+ */
+int32_t droidtomac_add_trusted_device(
+    DroidToMacHandle *handle,
+    const char *client_id_hex,
+    const char *auth_token_hex,
+    const char *device_name_utf8
+);
+
+/**
+ * Revoke trust for `client_id_hex` (32-char hex string).
+ * If that device is currently streaming, immediately terminates its session,
+ * sends PairRejected(revoked), and fades audio output to silence.
+ */
+int32_t droidtomac_remove_trusted_device(
+    DroidToMacHandle *handle,
+    const char *client_id_hex
+);
+
+/**
+ * Poll for an active 4-digit PIN pairing request to display on the Mac UI.
+ *
+ * Returns:
+ *   1 if an active (unexpired) pending PIN exists and was written to `out_pending`
+ *   0 if there is no active pending PIN (`out_pending` is zeroed)
+ *  <0 on error (DROIDTOMAC_ERR_NULL_PTR / DROIDTOMAC_ERR_INTERNAL)
+ */
+int32_t droidtomac_get_pending_pair_pin(
+    const DroidToMacHandle *handle,
+    DroidToMacPendingPairPin *out_pending
+);
+
+/**
+ * Cancel an active pending 4-digit PIN pairing challenge from the Mac UI.
+ * Sends PairRejected(cancelled_by_mac) to the waiting Android device.
+ *
+ * If `client_id_hex` is non-NULL and non-empty, cancels only if it matches the
+ * active pending challenge. Pass NULL or "" to cancel any active challenge.
+ */
+int32_t droidtomac_cancel_pair_request(
+    DroidToMacHandle *handle,
+    const char *client_id_hex
+);
+
+/**
+ * Pop the next newly PIN-paired trusted device from the engine's FIFO queue so
+ * the macOS app can persist `(client_id_hex, auth_token_hex, device_name)` to UserDefaults.
+ *
+ * Returns:
+ *   1 if a newly trusted device was popped into `out_device`
+ *   0 if the queue is empty (`out_device` is zeroed)
+ *  <0 on error
+ */
+int32_t droidtomac_pop_newly_trusted_device(
+    DroidToMacHandle *handle,
+    DroidToMacTrustedDevice *out_device
+);
+
+/**
+ * Copy the currently connected device's UTF-8 display name into `out_buf`
+ * (writes "" when not connected). Also available in `DroidToMacStats.peer_name`.
+ */
+int32_t droidtomac_get_connected_device_name(
+    const DroidToMacHandle *handle,
+    char *out_buf,
+    size_t out_len
 );
 
 /* =========================================================================
