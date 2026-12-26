@@ -7,7 +7,8 @@ BUILD_TMP_DIR="$DIST_DIR/.build-macos"
 APP_BUNDLE="$DIST_DIR/DroidMic.app"
 APP_BIN="$APP_BUNDLE/Contents/MacOS/DroidMic"
 INFO_PLIST_SRC="$ROOT_DIR/macos/Info.plist"
-APP_ICON_SRC="$ROOT_DIR/macos/Resources/AppIcon.icns"
+RESOURCES_SRC="$ROOT_DIR/macos/Resources"
+APP_ICON_SRC="$RESOURCES_SRC/AppIcon.icns"
 INCLUDE_DIR="$ROOT_DIR/include"
 SWIFT_SOURCES=("$ROOT_DIR"/macos/Sources/*.swift)
 
@@ -77,6 +78,21 @@ chmod +x "$APP_BIN"
 cp "$INFO_PLIST_SRC" "$APP_BUNDLE/Contents/Info.plist"
 cp "$APP_ICON_SRC" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP_BUNDLE/Contents/PkgInfo"
+
+if [[ -d "$RESOURCES_SRC" ]]; then
+    for lproj in "$RESOURCES_SRC"/*.lproj; do
+        if [[ -d "$lproj" ]]; then
+            cp -R "$lproj" "$APP_BUNDLE/Contents/Resources/"
+        fi
+    done
+fi
+
+for required_locale in en ko; do
+    if [[ ! -f "$APP_BUNDLE/Contents/Resources/${required_locale}.lproj/Localizable.strings" ]]; then
+        echo "ERROR: Missing expected localization bundle: ${required_locale}.lproj/Localizable.strings" >&2
+        exit 1
+    fi
+done
 
 # Clean intermediate single-arch binaries
 rm -rf "$BUILD_TMP_DIR"

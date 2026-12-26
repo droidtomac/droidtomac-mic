@@ -141,6 +141,30 @@ enum DroidMicBridgeError: LocalizedError, Equatable, Sendable {
             return "Unexpected receiver error (code \(code))."
         }
     }
+
+    @MainActor
+    var localizedMessage: String {
+        switch self {
+        case .nullPointer:
+            return L10n.string("error.null_pointer")
+        case .invalidArgument:
+            return L10n.string("error.invalid_argument")
+        case .alreadyRunning:
+            return L10n.string("error.already_running")
+        case .noBlackHole:
+            return L10n.string("error.no_blackhole")
+        case .deviceNotFound:
+            return L10n.string("error.device_not_found")
+        case .audioInitFailed:
+            return L10n.string("error.audio_init_failed")
+        case .networkError:
+            return L10n.string("error.network_error")
+        case .internalError:
+            return L10n.string("error.internal_error")
+        case .unknown(let code):
+            return L10n.format("error.unknown_fmt", code)
+        }
+    }
 }
 
 // MARK: - RAII Handle Box
@@ -167,11 +191,32 @@ private final class RawEngineHandle {
 final class DroidMicBridge: ObservableObject {
     static let blackHoleDefaultSelection = ""
 
+    private enum BridgeErrorState: Equatable {
+        case bridgeError(DroidMicBridgeError)
+        case engineInitFailed
+        case engineUnavailable
+        case raw(String)
+
+        @MainActor
+        var localizedMessage: String {
+            switch self {
+            case .bridgeError(let err):
+                return err.localizedMessage
+            case .engineInitFailed:
+                return L10n.string("error.engine_init_failed")
+            case .engineUnavailable:
+                return L10n.string("error.engine_unavailable")
+            case .raw(let message):
+                return message
+            }
+        }
+    }
+
     @Published private(set) var stats: TelemetrySnapshot = .empty
     @Published private(set) var outputDevices: [OutputDevice] = []
     @Published var selectedDeviceName: String = DroidMicBridge.blackHoleDefaultSelection
     @Published private(set) var isBlackHoleMissing: Bool = false
-    @Published private(set) var errorMessage: String?
+    @Published private var errorState: BridgeErrorState?
     @Published private(set) var isMuted: Bool = false
     @Published private(set) var gain: Double = 1.0
     @Published private(set) var localIPAddress: String = "127.0.0.1"
@@ -214,34 +259,40 @@ final class DroidMicBridge: ObservableObject {
         return !selectedDeviceName.lowercased().contains("blackhole")
     }
 
+    var errorMessage: String? {
+        errorState?.localizedMessage
+    }
+
     var listeningEndpoint: String {
-        guard stats.boundPort > 0 else { return "Not listening" }
+        guard stats.boundPort > 0 else { return L10n.string("connection.not_listening") }
         return "\(localIPAddress):\(stats.boundPort)"
     }
 
     var statusLabel: String {
         if isBlackHoleMissing {
-            return "BlackHole Missing"
+            return L10n.string("status.blackhole_missing")
         }
         if isRunning && isMuted {
-            return isConnected ? "Connected (Muted)" : "Listening (Muted)"
+            return isConnected
+                ? L10n.string("status.connected_muted")
+                : L10n.string("status.listening_muted")
         }
         switch stats.state {
         case .idle:
-            return "Stopped"
+            return L10n.string("status.stopped")
         case .listening:
-            return "Listening"
+            return L10n.string("status.listening")
         case .connected:
-            return "Connected"
+            return L10n.string("status.connected")
         case .error:
-            return "Error"
+            return L10n.string("status.error")
         }
     }
 
     init() {
         self.engine = RawEngineHandle()
         if self.engine == nil {
-            self.errorMessage = "Failed to initialize DroidMic native audio engine."
+            self.errorState = .engineInitFailed
         }
 
         self.bonjour.onStateChange = { [weak self] published, name, error in
@@ -264,7 +315,7 @@ final class DroidMicBridge: ObservableObject {
 
     func startListening(port: UInt16 = 0) {
         guard let engine else {
-            errorMessage = "DroidMic native engine is unavailable."
+            errorState = .engineUnavailable
             return
         }
 
@@ -294,7 +345,7 @@ final class DroidMicBridge: ObservableObject {
         }
 
         isBlackHoleMissing = false
-        errorMessage = nil
+        errorState = nil
 
         // Sync mute/gain state into engine
         _ = droidmic_set_mute(engine.pointer, isMuted)
@@ -318,7 +369,7 @@ final class DroidMicBridge: ObservableObject {
         heldPeak = 0
         peakHoldFrames = 0
         if !isBlackHoleMissing {
-            errorMessage = nil
+            errorState = nil
         }
         pollStatsOnce()
         updatePollingSchedule()
@@ -339,7 +390,7 @@ final class DroidMicBridge: ObservableObject {
             selectedDeviceName = Self.blackHoleDefaultSelection
         }
         isBlackHoleMissing = false
-        errorMessage = nil
+        errorState = nil
         startListening()
     }
 
@@ -350,7 +401,7 @@ final class DroidMicBridge: ObservableObject {
         guard let engine else { return }
         let rc = droidmic_set_mute(engine.pointer, muted)
         if let err = DroidMicBridgeError(statusCode: rc) {
-            errorMessage = err.localizedDescription
+            errorState = .bridgeError(err)
         }
         pollStatsOnce()
     }
@@ -365,7 +416,7 @@ final class DroidMicBridge: ObservableObject {
         guard let engine else { return }
         let rc = droidmic_set_gain(engine.pointer, Float(clamped))
         if let err = DroidMicBridgeError(statusCode: rc) {
-            errorMessage = err.localizedDescription
+            errorState = .bridgeError(err)
         }
     }
 
@@ -391,7 +442,7 @@ final class DroidMicBridge: ObservableObject {
         } else {
             if !deviceName.isEmpty || hasBlackHoleDevice {
                 isBlackHoleMissing = false
-                errorMessage = nil
+                errorState = nil
             }
         }
         pollStatsOnce()
@@ -406,7 +457,7 @@ final class DroidMicBridge: ObservableObject {
 
         guard rc == DROIDMIC_OK else {
             if let err = DroidMicBridgeError(statusCode: rc) {
-                errorMessage = err.localizedDescription
+                errorState = .bridgeError(err)
             }
             return
         }
@@ -506,8 +557,8 @@ final class DroidMicBridge: ObservableObject {
             if snapshot.lastError.localizedCaseInsensitiveContains("blackhole") {
                 isBlackHoleMissing = true
             }
-            if errorMessage == nil {
-                errorMessage = snapshot.lastError
+            if errorState == nil {
+                errorState = .raw(snapshot.lastError)
             }
         }
     }
@@ -547,6 +598,6 @@ final class DroidMicBridge: ObservableObject {
         if err == .noBlackHole {
             isBlackHoleMissing = true
         }
-        errorMessage = err.localizedDescription
+        errorState = .bridgeError(err)
     }
 }

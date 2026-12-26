@@ -3,7 +3,7 @@
     <string name="app_name">DroidMic</string>
     <string name="subtitle">Wi-Fi Microphone for Mac (48 kHz PCM16)</string>
 
-    <string name="status_disconnected">Disconnected</string>
+    <string name="status_disconnected">Idle</string>
     <string name="status_connecting">Connecting…</string>
     <string name="status_connected_fmt">Streaming to %1$s</string>
     <string name="status_muted_suffix"> · Muted</string>
@@ -17,6 +17,7 @@
     <string name="discovery_empty">No Mac receivers found yet. Ensure DroidMic is running on your Mac on the same Wi-Fi, or enter IP &amp; port below.</string>
     <string name="discovery_refresh">Refresh</string>
     <string name="mac_selected_badge">✓ Selected</string>
+    <string name="mac_endpoint_fmt">%1$s · %2$d kHz</string>
 
     <string name="section_manual_endpoint">Target Mac (Manual Fallback)</string>
     <string name="hint_host">Mac IP Address (e.g. 192.168.1.42)</string>
@@ -33,6 +34,7 @@
     <string name="label_send_errors">Errors</string>
     <string name="label_level_db">Level</string>
     <string name="level_db_silence">-∞ dB</string>
+    <string name="level_db_fmt">%1$.1f dB</string>
 
     <string name="notification_channel_name">DroidMic Audio Streaming</string>
     <string name="notification_channel_desc">Keeps microphone capture active while streaming audio to Mac</string>
@@ -41,7 +43,39 @@
     <string name="notification_title_connecting">DroidMic · Connecting</string>
     <string name="notification_text_target">Sending 48 kHz mono PCM16 to %1$s</string>
     <string name="notification_text_muted">Microphone muted (keeping session alive to %1$s)</string>
+    <string name="notification_short_live">LIVE</string>
+    <string name="notification_short_muted">MUTED</string>
+    <string name="notification_short_connecting">SYNC</string>
+
+    <string name="live_updates_banner_title">Live Updates / Now Bar</string>
+    <string name="live_updates_banner_text">Enable Live Updates to show DroidMic on the lock screen Now Bar.</string>
+    <string name="live_updates_settings_button">Open Settings</string>
+    <string name="live_updates_dismiss_button">Dismiss</string>
+
+    <string name="language_dialog_title">Language</string>
+    <string name="language_option_system">System Default</string>
+    <string name="language_option_ko">한국어</string>
+    <string name="language_option_en">English</string>
+    <string name="language_badge_system">Auto</string>
+    <string name="language_badge_ko">한</string>
+    <string name="language_badge_en">EN</string>
+    <string name="language_switcher_cd">Change app language</string>
 
     <string name="error_invalid_endpoint">Enter a valid Mac IP/hostname and UDP port (1–65535).</string>
     <string name="error_mic_permission">Microphone permission is required before connecting.</string>
+    <string name="error_native_library_load">Failed to load the native audio library.</string>
+    <string name="error_native_library_load_fmt">Failed to load native library: %1$s</string>
+    <string name="error_native_handle_alloc">Failed to initialize the native audio sender.</string>
+    <string name="error_connect_failed_fmt">Connect failed: %1$s</string>
+    <string name="error_native_invalid_handle">Invalid native handle</string>
+    <string name="error_native_invalid_arg">Invalid endpoint or audio argument</string>
+    <string name="error_native_not_connected">Sender is not connected</string>
+    <string name="error_native_network">Network error (DNS resolve, UDP bind, or send failed)</string>
+    <string name="error_native_internal">Internal native engine error</string>
+    <string name="error_native_unknown_fmt">Native error (%1$d)</string>
+    <string name="error_mic_open_failed">Failed to open the microphone.</string>
+    <string name="error_mic_open_failed_fmt">Failed to open microphone: %1$s</string>
+    <string name="error_audio_read_fmt">Audio capture read error (%1$d)</string>
+    <string name="error_audio_capture_failed">Audio capture failed.</string>
+    <string name="error_audio_capture_failed_fmt">Audio capture failed: %1$s</string>
 </resources>

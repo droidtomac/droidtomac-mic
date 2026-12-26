@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuBarPopoverView: View {
     @ObservedObject var bridge: DroidMicBridge
+    @ObservedObject var l10n: LocalizationManager = .shared
     let onQuit: () -> Void
 
     @State private var copiedEndpoint = false
@@ -33,7 +34,7 @@ struct MenuBarPopoverView: View {
 
     private var gainDbText: String {
         if bridge.gain <= 0.0005 {
-            return "-∞ dB"
+            return l10n.string("audio.level_silence")
         }
         let db = 20.0 * log10(bridge.gain)
         return String(format: "%+.1f dB", db)
@@ -52,13 +53,14 @@ struct MenuBarPopoverView: View {
             connectionSection
             audioControlsSection
             outputDeviceSection
+            languageSection
 
             Divider()
 
             footerSection
         }
         .padding(14)
-        .frame(width: 336)
+        .frame(width: 344)
     }
 
     // MARK: - Header
@@ -72,9 +74,9 @@ struct MenuBarPopoverView: View {
                 .background(statusTint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("DroidMic")
+                Text(l10n.string("app.name"))
                     .font(.headline)
-                Text("Wi-Fi Microphone Receiver")
+                Text(l10n.string("header.subtitle"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -114,9 +116,9 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(.red)
                     .font(.subheadline)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("BlackHole 2ch Required")
+                    Text(l10n.string("blackhole.missing.title"))
                         .font(.subheadline.weight(.semibold))
-                    Text("DroidMic routes audio to BlackHole 2ch so apps see it as a microphone, and never auto-falls back to speakers.")
+                    Text(l10n.string("blackhole.missing.description"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +134,7 @@ struct MenuBarPopoverView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
 
-                Button(copiedBrewCommand ? "Copied" : "Copy") {
+                Button(copiedBrewCommand ? l10n.string("common.copied") : l10n.string("common.copy")) {
                     copyToPasteboard("brew install blackhole-2ch")
                     copiedBrewCommand = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -146,13 +148,13 @@ struct MenuBarPopoverView: View {
                 Button {
                     bridge.retryBlackHoleAndStart()
                 } label: {
-                    Label("Retry", systemImage: "arrow.clockwise")
+                    Label(l10n.string("common.retry"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
                 if let url = URL(string: "https://existential.audio/blackhole/") {
-                    Link("Download BlackHole", destination: url)
+                    Link(l10n.string("blackhole.download"), destination: url)
                         .font(.caption)
                 }
             }
@@ -173,7 +175,7 @@ struct MenuBarPopoverView: View {
                 Text(message)
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Retry") {
+                Button(l10n.string("common.retry")) {
                     bridge.startListening()
                 }
                 .controlSize(.small)
@@ -194,18 +196,18 @@ struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(bridge.isConnected ? "Connected Device" : "Receiver Status")
+                    Text(bridge.isConnected ? l10n.string("connection.connected_device") : l10n.string("connection.receiver_status"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     if bridge.isConnected && !bridge.stats.peerAddr.isEmpty {
                         Text(bridge.stats.peerAddr)
                             .font(.subheadline.monospacedDigit().weight(.medium))
                     } else if bridge.isRunning {
-                        Text("Waiting for Android device…")
+                        Text(l10n.string("connection.waiting_android"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Stopped")
+                        Text(l10n.string("status.stopped"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -216,7 +218,7 @@ struct MenuBarPopoverView: View {
                         Circle()
                             .fill(bridge.bonjourPublished ? Color.green : Color.orange)
                             .frame(width: 6, height: 6)
-                        Text(bridge.bonjourPublished ? "Bonjour Ready" : "Advertising…")
+                        Text(bridge.bonjourPublished ? l10n.string("bonjour.ready") : l10n.string("bonjour.advertising"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -228,7 +230,7 @@ struct MenuBarPopoverView: View {
                 Image(systemName: "network")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("Local:")
+                Text(l10n.string("connection.local_address"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(bridge.listeningEndpoint)
@@ -243,11 +245,16 @@ struct MenuBarPopoverView: View {
                             copiedEndpoint = false
                         }
                     } label: {
-                        Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
-                            .font(.caption)
+                        HStack(spacing: 3) {
+                            Image(systemName: copiedEndpoint ? "checkmark" : "doc.on.doc")
+                                .font(.caption)
+                            Text(copiedEndpoint ? l10n.string("common.copied") : l10n.string("common.copy"))
+                                .font(.caption2)
+                        }
                     }
                     .buttonStyle(.borderless)
-                    .help("Copy IP:Port for manual Android connection")
+                    .help(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
+                    .accessibilityLabel(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
                 }
             }
 
@@ -255,24 +262,28 @@ struct MenuBarPopoverView: View {
                 Divider()
                 HStack(spacing: 0) {
                     telemetryMetric(
-                        title: "Packets",
+                        title: l10n.string("telemetry.packets"),
                         value: "\(bridge.stats.packetsReceived)",
-                        detail: bridge.stats.packetsLost > 0 ? "\(bridge.stats.packetsLost) lost" : "0 lost",
+                        detail: l10n.format("telemetry.packets_lost_fmt", bridge.stats.packetsLost),
                         detailColor: bridge.stats.packetsLost > 0 ? .orange : .secondary
                     )
                     Spacer()
                     telemetryMetric(
-                        title: "Jitter",
+                        title: l10n.string("telemetry.jitter"),
                         value: String(format: "%.1f ms", bridge.stats.jitterMs),
-                        detail: bridge.stats.driftPpm != 0 ? "\(bridge.stats.driftPpm) ppm" : "steady"
+                        detail: bridge.stats.driftPpm != 0
+                            ? l10n.format("telemetry.drift_ppm_fmt", bridge.stats.driftPpm)
+                            : l10n.string("telemetry.steady")
                     )
                     Spacer()
                     telemetryMetric(
-                        title: "Buffer",
+                        title: l10n.string("telemetry.buffer"),
                         value: String(format: "%.1f ms", bridge.stats.bufferMs),
                         detail: bridge.stats.targetBufferMs > 0
-                            ? String(format: "tgt %.0f ms", bridge.stats.targetBufferMs)
-                            : (bridge.stats.outputSampleRate > 0 ? "\(bridge.stats.outputSampleRate / 1000) kHz" : "—")
+                            ? l10n.format("telemetry.target_ms_fmt", bridge.stats.targetBufferMs)
+                            : (bridge.stats.outputSampleRate > 0
+                                ? l10n.format("telemetry.sample_rate_khz_fmt", bridge.stats.outputSampleRate / 1000)
+                                : "—")
                     )
                 }
             }
@@ -316,7 +327,7 @@ struct MenuBarPopoverView: View {
                     bridge.toggleMute()
                 } label: {
                     Label(
-                        bridge.isMuted ? "Unmute" : "Mute",
+                        bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"),
                         systemImage: bridge.isMuted ? "mic.slash.fill" : "mic.fill"
                     )
                     .frame(minWidth: 74)
@@ -327,7 +338,7 @@ struct MenuBarPopoverView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
-                        Text("Gain")
+                        Text(l10n.string("audio.gain"))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -335,7 +346,7 @@ struct MenuBarPopoverView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         if abs(bridge.gain - 1.0) > 0.01 {
-                            Button("Reset") {
+                            Button(l10n.string("audio.gain_reset")) {
                                 bridge.setGain(1.0)
                             }
                             .buttonStyle(.link)
@@ -364,7 +375,7 @@ struct MenuBarPopoverView: View {
     private var outputDeviceSection: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text("Output Device")
+                Text(l10n.string("output.device_title"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -375,22 +386,23 @@ struct MenuBarPopoverView: View {
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
-                .help("Refresh CoreAudio output devices")
+                .help(l10n.string("output.refresh_help"))
+                .accessibilityLabel(l10n.string("output.refresh_help"))
             }
 
             Picker(
-                "Output Device",
+                l10n.string("output.device_title"),
                 selection: Binding(
                     get: { bridge.selectedDeviceName },
                     set: { bridge.selectOutputDevice($0) }
                 )
             ) {
                 if !bridge.hasBlackHoleDevice {
-                    Text("BlackHole 2ch (Not Installed)")
+                    Text(l10n.string("output.blackhole_not_installed"))
                         .tag(DroidMicBridge.blackHoleDefaultSelection)
                 }
                 ForEach(bridge.outputDevices) { device in
-                    Text(device.isBlackHole ? "\(device.name) (Virtual Mic)" : device.name)
+                    Text(device.isBlackHole ? l10n.format("output.virtual_mic_fmt", device.name) : device.name)
                         .tag(device.name)
                 }
             }
@@ -403,12 +415,12 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(.orange)
                         .font(.caption)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Non-BlackHole output selected. Audio will play to \"\(bridge.selectedDeviceName)\" instead of a virtual microphone and may cause speaker feedback.")
+                        Text(l10n.format("output.non_blackhole_warning_fmt", bridge.selectedDeviceName))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         if let bh = bridge.outputDevices.first(where: { $0.isBlackHole }) {
-                            Button("Switch to \(bh.name)") {
+                            Button(l10n.format("output.switch_to_fmt", bh.name)) {
                                 bridge.selectOutputDevice(bh.name)
                             }
                             .buttonStyle(.link)
@@ -426,6 +438,30 @@ struct MenuBarPopoverView: View {
         }
     }
 
+    // MARK: - Language Switcher
+
+    private var languageSection: some View {
+        HStack(spacing: 8) {
+            Label(l10n.string("language.title"), systemImage: "globe")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Picker(
+                l10n.string("language.title"),
+                selection: $l10n.language
+            ) {
+                ForEach(AppLanguage.allCases) { option in
+                    Text(l10n.displayName(for: option))
+                        .tag(option)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .frame(maxWidth: 196)
+        }
+    }
+
     // MARK: - Footer
 
     private var footerSection: some View {
@@ -434,7 +470,7 @@ struct MenuBarPopoverView: View {
                 bridge.toggleListening()
             } label: {
                 Label(
-                    bridge.isRunning ? "Stop Listening" : "Start Listening",
+                    bridge.isRunning ? l10n.string("action.stop_listening") : l10n.string("action.start_listening"),
                     systemImage: bridge.isRunning ? "stop.circle.fill" : "play.circle.fill"
                 )
             }
@@ -444,7 +480,7 @@ struct MenuBarPopoverView: View {
 
             Spacer()
 
-            Button("Quit") {
+            Button(l10n.string("action.quit")) {
                 onQuit()
             }
             .keyboardShortcut("q", modifiers: .command)

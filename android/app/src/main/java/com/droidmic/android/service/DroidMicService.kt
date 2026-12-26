@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -21,12 +22,105 @@ import com.droidmic.android.audio.AndroidAudioRecordSource
 import com.droidmic.android.audio.ZeroGcAudioCaptureLoop
 import com.droidmic.android.model.ConnectionState
 import com.droidmic.android.model.EndpointValidator
+import com.droidmic.android.model.StreamingError
+import com.droidmic.android.model.StreamingSnapshot
 import com.droidmic.android.nativebridge.ManagedSenderBridge
 import com.droidmic.android.nativebridge.NativeContract
 import com.droidmic.android.nativebridge.SenderBridge
+import com.droidmic.android.prefs.AppLanguageManager
 import com.droidmic.android.ui.MainActivity
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Pure decision helper determining whether a dismissed foreground streaming
+ * notification should be immediately re-posted (Android 14+ allows swiping away
+ * ongoing foreground notifications even while the service keeps streaming).
+ */
+object NotificationPersistencePolicy {
+    fun shouldRepostOnDismiss(
+        connectionState: ConnectionState,
+        isStopping: Boolean,
+    ): Boolean {
+        if (isStopping) return false
+        return connectionState == ConnectionState.CONNECTING ||
+            connectionState == ConnectionState.CONNECTED
+    }
+
+    fun shouldRepostOnDismiss(
+        snapshot: StreamingSnapshot,
+        isStopping: Boolean,
+    ): Boolean = shouldRepostOnDismiss(
+        connectionState = snapshot.connectionState,
+        isStopping = isStopping,
+    )
+}
+
+/**
+ * Concise status chip selection for Android 16+ Live Updates / Samsung Now Bar
+ * (`shortCriticalText` should stay <= 7 characters so the status bar chip never ellipsizes).
+ */
+enum class LiveUpdateChipKind {
+    CONNECTING,
+    MUTED,
+    STREAMING,
+}
+
+object LiveUpdateNotificationPolicy {
+    const val MAX_SHORT_CRITICAL_TEXT_LENGTH = 7
+
+    fun chipKindFor(
+        connectionState: ConnectionState,
+        isMuted: Boolean,
+    ): LiveUpdateChipKind = when {
+        connectionState == ConnectionState.CONNECTING -> LiveUpdateChipKind.CONNECTING
+        isMuted -> LiveUpdateChipKind.MUTED
+        else -> LiveUpdateChipKind.STREAMING
+    }
+
+    fun selectShortCriticalText(
+        connectionState: ConnectionState,
+        isMuted: Boolean,
+        streamingText: String,
+        mutedText: String,
+        connectingText: String,
+    ): String = when (chipKindFor(connectionState, isMuted)) {
+        LiveUpdateChipKind.CONNECTING -> connectingText
+        LiveUpdateChipKind.MUTED -> mutedText
+        LiveUpdateChipKind.STREAMING -> streamingText
+    }
+}
+
+/**
+ * Tracks a single session start timestamp so the Live Update / Now Bar chronometer
+ * keeps running smoothly across CONNECTING -> CONNECTED transitions, mute toggles,
+ * locale refreshes, and notification reposts, and resets only on disconnect.
+ */
+class StreamingChronometerTracker {
+    private val startedAtMs = AtomicLong(0L)
+
+    fun startNewSession(nowMs: Long): Long {
+        val normalized = nowMs.coerceAtLeast(1L)
+        startedAtMs.set(normalized)
+        return normalized
+    }
+
+    fun currentOrStart(nowMs: Long): Long {
+        val normalized = nowMs.coerceAtLeast(1L)
+        while (true) {
+            val current = startedAtMs.get()
+            if (current > 0L) return current
+            if (startedAtMs.compareAndSet(0L, normalized)) return normalized
+        }
+    }
+
+    fun currentTimestampOrNull(): Long? = startedAtMs.get().takeIf { it > 0L }
+
+    fun reset() {
+        startedAtMs.set(0L)
+    }
+}
 
 /**
  * Microphone Foreground Service running the high-priority, zero-GC audio capture loop
@@ -39,6 +133,8 @@ class DroidMicService : Service() {
     }
 
     private val mutedFlag = AtomicBoolean(false)
+    private val stoppingFlag = AtomicBoolean(false)
+    private val chronometerTracker = StreamingChronometerTracker()
     private val sessionLock = Any()
 
     private var activeSender: SenderBridge? = null
@@ -71,9 +167,34 @@ class DroidMicService : Service() {
                 val muted = intent.getBooleanExtra(EXTRA_MUTED, false)
                 applyMute(muted)
             }
+            ACTION_REFRESH_LOCALE -> {
+                ensureNotificationChannel()
+                val snapshot = DroidMicStateRepository.state.value
+                if (NotificationPersistencePolicy.shouldRepostOnDismiss(snapshot, stoppingFlag.get())) {
+                    updateNotification(
+                        connectionState = snapshot.connectionState,
+                        targetDisplay = currentTargetDisplay.ifBlank { snapshot.displayTarget },
+                        isMuted = mutedFlag.get(),
+                    )
+                }
+            }
+            ACTION_REPOST_NOTIFICATION -> {
+                val snapshot = DroidMicStateRepository.state.value
+                if (NotificationPersistencePolicy.shouldRepostOnDismiss(snapshot, stoppingFlag.get())) {
+                    ensureNotificationChannel()
+                    repostForegroundNotification(
+                        connectionState = snapshot.connectionState,
+                        targetDisplay = currentTargetDisplay.ifBlank { snapshot.displayTarget },
+                        isMuted = mutedFlag.get(),
+                    )
+                } else {
+                    stopSelf()
+                }
+            }
             ACTION_STOP -> {
+                stoppingFlag.set(true)
                 controlExecutor.execute {
-                    stopStreamingInternal(errorMessage = null)
+                    stopStreamingInternal(error = null)
                     stopForegroundAndSelf()
                 }
             }
@@ -82,14 +203,16 @@ class DroidMicService : Service() {
     }
 
     override fun onDestroy() {
-        stopStreamingInternal(errorMessage = null)
+        stoppingFlag.set(true)
+        stopStreamingInternal(error = null)
         controlExecutor.shutdownNow()
         super.onDestroy()
     }
 
     private fun handleStartRequest(host: String, port: Int, label: String) {
         if (!EndpointValidator.isValid(host, port)) {
-            DroidMicStateRepository.setDisconnected(getString(R.string.error_invalid_endpoint))
+            stoppingFlag.set(true)
+            DroidMicStateRepository.setDisconnected(StreamingError.InvalidEndpoint)
             stopForegroundAndSelf()
             return
         }
@@ -98,14 +221,18 @@ class DroidMicService : Service() {
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasMicPermission) {
-            DroidMicStateRepository.setDisconnected(getString(R.string.error_mic_permission))
+            stoppingFlag.set(true)
+            DroidMicStateRepository.setDisconnected(StreamingError.MicPermissionRequired)
             stopForegroundAndSelf()
             return
         }
 
+        stoppingFlag.set(false)
+        ensureNotificationChannel()
         val targetDisplay = if (label.isNotBlank()) "$label ($host:$port)" else "$host:$port"
         currentTargetDisplay = targetDisplay
         mutedFlag.set(false)
+        chronometerTracker.startNewSession(System.currentTimeMillis())
         DroidMicStateRepository.setConnecting(host, port, label, muted = false)
 
         // Promote to foreground immediately on main thread before background connect starts.
@@ -115,6 +242,7 @@ class DroidMicService : Service() {
             isMuted = false,
         )
         startForegroundWithMicType(initialNotification)
+        logLiveUpdateEligibility(initialNotification)
 
         controlExecutor.execute {
             startStreamingInternal(host, port, label, targetDisplay)
@@ -127,7 +255,7 @@ class DroidMicService : Service() {
         label: String,
         targetDisplay: String,
     ) {
-        stopStreamingInternal(errorMessage = null, preserveState = true)
+        stopStreamingInternal(error = null, preserveState = true)
 
         acquireWakeLock()
 
@@ -136,7 +264,7 @@ class DroidMicService : Service() {
         } catch (t: Throwable) {
             releaseWakeLock()
             DroidMicStateRepository.setDisconnected(
-                "Failed to load native library: ${t.message ?: t.javaClass.simpleName}",
+                StreamingError.NativeLibraryLoadFailed(t.message ?: t.javaClass.simpleName),
             )
             stopForegroundAndSelf()
             return
@@ -144,7 +272,7 @@ class DroidMicService : Service() {
 
         if (!sender.isOpen) {
             releaseWakeLock()
-            DroidMicStateRepository.setDisconnected("Failed to allocate native sender handle")
+            DroidMicStateRepository.setDisconnected(StreamingError.NativeHandleAllocFailed)
             stopForegroundAndSelf()
             return
         }
@@ -154,7 +282,7 @@ class DroidMicService : Service() {
             sender.close()
             releaseWakeLock()
             DroidMicStateRepository.setDisconnected(
-                "Connect failed: ${NativeContract.describeError(connectResult)}",
+                StreamingError.ConnectFailed(connectResult),
             )
             stopForegroundAndSelf()
             return
@@ -171,7 +299,9 @@ class DroidMicService : Service() {
             sender.disconnect()
             sender.close()
             releaseWakeLock()
-            DroidMicStateRepository.setDisconnected(t.message ?: "Failed to open microphone")
+            DroidMicStateRepository.setDisconnected(
+                StreamingError.MicrophoneInitFailed(t.message),
+            )
             stopForegroundAndSelf()
             return
         }
@@ -188,9 +318,10 @@ class DroidMicService : Service() {
                     sendErrors = sendErrors,
                 )
             },
-            onFatalError = { message ->
+            onFatalError = { error ->
+                stoppingFlag.set(true)
                 controlExecutor.execute {
-                    stopStreamingInternal(errorMessage = message)
+                    stopStreamingInternal(error = error)
                     stopForegroundAndSelf()
                 }
             },
@@ -235,7 +366,7 @@ class DroidMicService : Service() {
     }
 
     private fun stopStreamingInternal(
-        errorMessage: String?,
+        error: StreamingError?,
         preserveState: Boolean = false,
     ) {
         val loopToStop: ZeroGcAudioCaptureLoop?
@@ -270,11 +401,15 @@ class DroidMicService : Service() {
         mutedFlag.set(false)
 
         if (!preserveState) {
-            DroidMicStateRepository.setDisconnected(errorMessage)
+            stoppingFlag.set(true)
+            chronometerTracker.reset()
+            DroidMicStateRepository.setDisconnected(error)
         }
     }
 
     private fun stopForegroundAndSelf() {
+        stoppingFlag.set(true)
+        chronometerTracker.reset()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -317,14 +452,13 @@ class DroidMicService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val existing = manager.getNotificationChannel(CHANNEL_ID)
-        if (existing != null) return
+        val localized = AppLanguageManager.localizedContext(this)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.notification_channel_name),
+            localized.getString(R.string.notification_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = getString(R.string.notification_channel_desc)
+            description = localized.getString(R.string.notification_channel_desc)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -342,11 +476,26 @@ class DroidMicService : Service() {
         )
     }
 
+    private fun repostForegroundNotification(
+        connectionState: ConnectionState,
+        targetDisplay: String,
+        isMuted: Boolean,
+    ) {
+        val notification = buildNotification(connectionState, targetDisplay, isMuted)
+        try {
+            startForegroundWithMicType(notification)
+        } catch (_: RuntimeException) {
+            val manager = getSystemService(NotificationManager::class.java) ?: return
+            manager.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
     private fun buildNotification(
         connectionState: ConnectionState,
         targetDisplay: String,
         isMuted: Boolean,
     ): Notification {
+        val localized = AppLanguageManager.localizedContext(this)
         val openAppIntent = PendingIntent.getActivity(
             this,
             REQ_OPEN_APP,
@@ -370,37 +519,82 @@ class DroidMicService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val repostIntent = PendingIntent.getService(
+            this,
+            REQ_REPOST_NOTIFICATION,
+            Intent(this, DroidMicService::class.java).setAction(ACTION_REPOST_NOTIFICATION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         val title = when {
-            connectionState == ConnectionState.CONNECTING -> getString(R.string.notification_title_connecting)
-            isMuted -> getString(R.string.notification_title_muted)
-            else -> getString(R.string.notification_title_streaming)
+            connectionState == ConnectionState.CONNECTING ->
+                localized.getString(R.string.notification_title_connecting)
+            isMuted -> localized.getString(R.string.notification_title_muted)
+            else -> localized.getString(R.string.notification_title_streaming)
         }
         val text = if (isMuted) {
-            getString(R.string.notification_text_muted, targetDisplay)
+            localized.getString(R.string.notification_text_muted, targetDisplay)
         } else {
-            getString(R.string.notification_text_target, targetDisplay)
+            localized.getString(R.string.notification_text_target, targetDisplay)
         }
-        val muteLabel = if (isMuted) getString(R.string.action_unmute) else getString(R.string.action_mute)
+        val muteLabel = if (isMuted) {
+            localized.getString(R.string.action_unmute)
+        } else {
+            localized.getString(R.string.action_mute)
+        }
         val muteIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
+        val shortCriticalText = LiveUpdateNotificationPolicy.selectShortCriticalText(
+            connectionState = connectionState,
+            isMuted = isMuted,
+            streamingText = localized.getString(R.string.notification_short_live),
+            mutedText = localized.getString(R.string.notification_short_muted),
+            connectingText = localized.getString(R.string.notification_short_connecting),
+        )
+        val startedAtMs = chronometerTracker.currentOrStart(System.currentTimeMillis())
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(startedAtMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setRequestPromotedOngoing(true)
+            .setShortCriticalText(shortCriticalText)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openAppIntent)
+            .setDeleteIntent(repostIntent)
             .addAction(muteIcon, muteLabel, muteIntent)
-            .addAction(R.drawable.ic_stop, getString(R.string.action_disconnect), stopIntent)
+            .addAction(R.drawable.ic_stop, localized.getString(R.string.action_disconnect), stopIntent)
             .build()
+            .apply {
+                flags = flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+            }
+    }
+
+    private fun logLiveUpdateEligibility(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val nm = getSystemService(NotificationManager::class.java)
+            val promotable = notification.hasPromotableCharacteristics()
+            val allowed = nm?.canPostPromotedNotifications() ?: false
+            Log.i(TAG, "Live Update promotable=$promotable allowed=$allowed")
+        }
     }
 
     companion object {
+        private const val TAG = "DroidMicService"
         const val ACTION_START = "com.droidmic.android.action.START"
         const val ACTION_TOGGLE_MUTE = "com.droidmic.android.action.TOGGLE_MUTE"
         const val ACTION_SET_MUTE = "com.droidmic.android.action.SET_MUTE"
+        const val ACTION_REFRESH_LOCALE = "com.droidmic.android.action.REFRESH_LOCALE"
+        const val ACTION_REPOST_NOTIFICATION = "com.droidmic.android.action.REPOST_NOTIFICATION"
         const val ACTION_STOP = "com.droidmic.android.action.STOP"
 
         const val EXTRA_HOST = "extra_host"
@@ -413,6 +607,7 @@ class DroidMicService : Service() {
         private const val REQ_OPEN_APP = 101
         private const val REQ_TOGGLE_MUTE = 102
         private const val REQ_STOP = 103
+        private const val REQ_REPOST_NOTIFICATION = 104
 
         fun startStreaming(context: Context, host: String, port: Int, label: String) {
             val intent = Intent(context, DroidMicService::class.java).apply {
@@ -429,6 +624,13 @@ class DroidMicService : Service() {
                 action = ACTION_TOGGLE_MUTE
             }
             context.startService(intent)
+        }
+
+        fun refreshNotificationLocale(context: Context) {
+            val intent = Intent(context, DroidMicService::class.java).apply {
+                action = ACTION_REFRESH_LOCALE
+            }
+            runCatching { context.startService(intent) }
         }
 
         fun stopStreaming(context: Context) {

@@ -1,10 +1,13 @@
 package com.droidmic.android.ui
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,12 +27,15 @@ import com.droidmic.android.model.ConnectionState
 import com.droidmic.android.model.DiscoveredMac
 import com.droidmic.android.model.EndpointValidator
 import com.droidmic.android.model.MacEndpointResolver
+import com.droidmic.android.model.StreamingError
 import com.droidmic.android.model.StreamingSnapshot
+import com.droidmic.android.prefs.AppLanguage
+import com.droidmic.android.prefs.AppLanguageManager
 import com.droidmic.android.prefs.EndpointPreferences
 import com.droidmic.android.service.DroidMicService
 import com.droidmic.android.service.DroidMicStateRepository
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -41,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedMacLabel: String = ""
     private var suppressEndpointEditCallback = false
     private var pendingConnectAfterPermission = false
+    private var liveUpdatesBannerDismissed = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -68,14 +75,23 @@ class MainActivity : AppCompatActivity() {
         setupDiscoveredList()
         setupManualInputs()
         setupButtons()
+        updateLanguageButtonLabel()
         updatePermissionBanner()
+        updateLiveUpdatesBanner()
         observeFlows()
     }
 
     override fun onStart() {
         super.onStart()
         macDiscovery.start()
+        updateLanguageButtonLabel()
         updatePermissionBanner()
+        updateLiveUpdatesBanner()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateLiveUpdatesBanner()
     }
 
     override fun onStop() {
@@ -134,8 +150,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupButtons() {
+        binding.buttonLanguage.setOnClickListener {
+            showLanguagePickerDialog()
+        }
         binding.buttonGrantPermission.setOnClickListener {
             requestRequiredPermissions(connectAfterGrant = false)
+        }
+        binding.buttonOpenLiveUpdateSettings.setOnClickListener {
+            openLiveUpdateSettings()
+        }
+        binding.buttonDismissLiveUpdateBanner.setOnClickListener {
+            liveUpdatesBannerDismissed = true
+            updateLiveUpdatesBanner()
         }
         binding.buttonRefreshDiscovery.setOnClickListener {
             macDiscovery.restart()
@@ -195,7 +221,7 @@ class MainActivity : AppCompatActivity() {
         }
         applySelectedMac(mac)
         if (DroidMicStateRepository.state.value.connectionState == ConnectionState.ERROR) {
-            DroidMicStateRepository.setDisconnected(errorMessage = null)
+            DroidMicStateRepository.setDisconnected(error = null)
         }
     }
 
@@ -212,9 +238,9 @@ class MainActivity : AppCompatActivity() {
         applySelectedMac(candidate)
 
         if (currentSnapshot.connectionState == ConnectionState.ERROR &&
-            currentSnapshot.errorMessage == getString(R.string.error_invalid_endpoint)
+            currentSnapshot.error == StreamingError.InvalidEndpoint
         ) {
-            DroidMicStateRepository.setDisconnected(errorMessage = null)
+            DroidMicStateRepository.setDisconnected(error = null)
         }
     }
 
@@ -252,7 +278,7 @@ class MainActivity : AppCompatActivity() {
             discoveredMacs = macDiscovery.discoveredMacs.value,
         )
         if (resolved == null) {
-            DroidMicStateRepository.setError(getString(R.string.error_invalid_endpoint))
+            DroidMicStateRepository.setError(StreamingError.InvalidEndpoint)
             return
         }
         if (resolved.autoSelectedMac != null) {
@@ -294,9 +320,10 @@ class MainActivity : AppCompatActivity() {
         }
         binding.textStatus.text = statusText
 
-        if (!snapshot.errorMessage.isNullOrBlank()) {
+        val error = snapshot.error
+        if (error != null) {
             binding.textErrorBanner.visibility = View.VISIBLE
-            binding.textErrorBanner.text = snapshot.errorMessage
+            binding.textErrorBanner.text = StreamingErrorFormatter.format(this, error)
         } else {
             binding.textErrorBanner.visibility = View.GONE
         }
@@ -330,12 +357,13 @@ class MainActivity : AppCompatActivity() {
             null
         }
         binding.textLevelDb.text = if (dbfs != null) {
-            String.format(Locale.US, "%.1f dB", dbfs)
+            getString(R.string.level_db_fmt, dbfs)
         } else {
             getString(R.string.level_db_silence)
         }
         binding.textPacketsSent.text = snapshot.packetsSent.toString()
         binding.textSendErrors.text = snapshot.sendErrors.toString()
+        updateLiveUpdatesBanner()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -359,6 +387,33 @@ class MainActivity : AppCompatActivity() {
             if (hasMicPermission()) View.GONE else View.VISIBLE
     }
 
+    private fun updateLiveUpdatesBanner() {
+        val shouldShow = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && !liveUpdatesBannerDismissed
+        ) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm != null && !nm.canPostPromotedNotifications()
+        } else {
+            false
+        }
+        binding.cardLiveUpdatesBanner.visibility = if (shouldShow) View.VISIBLE else View.GONE
+    }
+
+    private fun openLiveUpdateSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val promoIntent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+            if (runCatching { startActivity(promoIntent) }.isSuccess) {
+                return
+            }
+        }
+        val fallbackIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        runCatching { startActivity(fallbackIntent) }
+    }
+
     private fun requestRequiredPermissions(connectAfterGrant: Boolean) {
         pendingConnectAfterPermission = connectAfterGrant
         val toRequest = buildList {
@@ -370,6 +425,43 @@ class MainActivity : AppCompatActivity() {
         if (toRequest.isNotEmpty()) {
             permissionLauncher.launch(toRequest.toTypedArray())
         }
+    }
+
+    private fun updateLanguageButtonLabel() {
+        val current = AppLanguageManager.currentLanguage(this)
+        val badgeRes = when (current) {
+            AppLanguage.SYSTEM -> R.string.language_badge_system
+            AppLanguage.KOREAN -> R.string.language_badge_ko
+            AppLanguage.ENGLISH -> R.string.language_badge_en
+        }
+        binding.buttonLanguage.setText(badgeRes)
+    }
+
+    private fun showLanguagePickerDialog() {
+        val options = arrayOf(AppLanguage.SYSTEM, AppLanguage.KOREAN, AppLanguage.ENGLISH)
+        val labels = arrayOf(
+            getString(R.string.language_option_system),
+            getString(R.string.language_option_ko),
+            getString(R.string.language_option_en),
+        )
+        val current = AppLanguageManager.currentLanguage(this)
+        val checkedIndex = options.indexOf(current).coerceAtLeast(0)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.language_dialog_title)
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                val selected = options[which]
+                dialog.dismiss()
+                if (selected != current) {
+                    AppLanguageManager.applyLanguage(this, selected)
+                    updateLanguageButtonLabel()
+                    if (DroidMicStateRepository.state.value.isStreamingOrConnecting) {
+                        DroidMicService.refreshNotificationLocale(this)
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun requestNotificationPermissionOnly() {

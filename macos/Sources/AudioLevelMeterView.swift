@@ -7,6 +7,8 @@ struct AudioLevelMeterView: View {
     let isMuted: Bool
     let isConnected: Bool
 
+    @ObservedObject private var l10n = LocalizationManager.shared
+
     private static let minDb: Float = -60.0
     private static let maxDb: Float = 0.0
 
@@ -22,10 +24,10 @@ struct AudioLevelMeterView: View {
 
     private var formattedDb: String {
         if isMuted {
-            return "MUTED"
+            return l10n.string("audio.level_muted")
         }
         guard isConnected, rms > 0.0002 else {
-            return "-∞ dB"
+            return l10n.string("audio.level_silence")
         }
         let clamped = max(Self.minDb, min(Self.maxDb, rmsDbfs))
         return String(format: "%.1f dB", clamped)
@@ -34,7 +36,7 @@ struct AudioLevelMeterView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label("Input Level", systemImage: isMuted ? "waveform.slash" : "waveform")
+                Label(l10n.string("audio.input_level"), systemImage: isMuted ? "waveform.slash" : "waveform")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
