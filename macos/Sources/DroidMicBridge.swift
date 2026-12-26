@@ -515,33 +515,43 @@ final class DroidMicBridge: ObservableObject {
         }
 
         // Put BlackHole devices first for quick access while preserving order otherwise
-        outputDevices = parsed.sorted { lhs, rhs in
+        let sortedDevices = parsed.sorted { lhs, rhs in
             if lhs.isBlackHole != rhs.isBlackHole {
                 return lhs.isBlackHole
             }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
+        if sortedDevices != outputDevices {
+            outputDevices = sortedDevices
+        }
 
-        let preferredBlackHole = preferredBlackHoleDevice(in: outputDevices)
+        let preferredBlackHole = preferredBlackHoleDevice(in: sortedDevices)
 
         if preserveExplicitSelection,
            !selectedDeviceName.isEmpty,
-           outputDevices.contains(where: { $0.name == selectedDeviceName }) {
-            // Keep the user's still-valid explicit choice
+           sortedDevices.contains(where: { $0.name == selectedDeviceName }) {
+            // Keep the user's still-valid explicit choice without churning @Published state
             return
         }
 
         // Strictly default to BlackHole 2ch (never auto-select built-in speakers)
         if let bh = preferredBlackHole {
-            selectedDeviceName = bh.name
-            isBlackHoleMissing = false
-        } else {
+            if selectedDeviceName != bh.name {
+                selectedDeviceName = bh.name
+            }
+            if isBlackHoleMissing {
+                isBlackHoleMissing = false
+            }
+        } else if selectedDeviceName != Self.blackHoleDefaultSelection {
             selectedDeviceName = Self.blackHoleDefaultSelection
         }
     }
 
     func refreshNetworkInfo() {
-        localIPAddress = NetworkUtils.localIPv4Address() ?? "127.0.0.1"
+        let nextIP = NetworkUtils.localIPv4Address() ?? "127.0.0.1"
+        if localIPAddress != nextIP {
+            localIPAddress = nextIP
+        }
     }
 
     // MARK: - Polling
@@ -563,8 +573,12 @@ final class DroidMicBridge: ObservableObject {
         guard rc == DROIDMIC_OK else { return }
 
         let snapshot = TelemetrySnapshot(cStats: raw)
-        stats = snapshot
-        isMuted = snapshot.muted
+        if stats != snapshot {
+            stats = snapshot
+        }
+        if isMuted != snapshot.muted {
+            isMuted = snapshot.muted
+        }
 
         if snapshot.state == .connected {
             let start = connectedSince ?? Date()
@@ -591,21 +605,29 @@ final class DroidMicBridge: ObservableObject {
         let targetRms: Float = (snapshot.state == .connected && !snapshot.muted) ? snapshot.rms : 0.0
         let targetPeak: Float = (snapshot.state == .connected && !snapshot.muted) ? snapshot.peak : 0.0
 
-        if targetRms >= smoothedRms {
-            smoothedRms = smoothedRms * 0.35 + targetRms * 0.65
+        var nextRms = smoothedRms
+        if targetRms >= nextRms {
+            nextRms = nextRms * 0.35 + targetRms * 0.65
         } else {
-            smoothedRms = smoothedRms * 0.78 + targetRms * 0.22
-            if smoothedRms < 0.001 { smoothedRms = 0 }
+            nextRms = nextRms * 0.78 + targetRms * 0.22
+            if nextRms < 0.001 { nextRms = 0 }
+        }
+        if nextRms != smoothedRms {
+            smoothedRms = nextRms
         }
 
-        if targetPeak >= heldPeak {
-            heldPeak = targetPeak
+        var nextPeak = heldPeak
+        if targetPeak >= nextPeak {
+            nextPeak = targetPeak
             peakHoldFrames = 14 // ~560 ms hold at 25 Hz
         } else if peakHoldFrames > 0 {
             peakHoldFrames -= 1
         } else {
-            heldPeak = max(targetPeak, heldPeak * 0.88 - 0.005)
-            if heldPeak < 0.001 { heldPeak = 0 }
+            nextPeak = max(targetPeak, nextPeak * 0.88 - 0.005)
+            if nextPeak < 0.001 { nextPeak = 0 }
+        }
+        if nextPeak != heldPeak {
+            heldPeak = nextPeak
         }
 
         if snapshot.state == .error && !snapshot.lastError.isEmpty {

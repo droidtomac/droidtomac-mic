@@ -36,14 +36,14 @@
             android:id="@+id/buttonMacSelector"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_marginEnd="-10dp"
+            android:background="@drawable/bg_ripple_pill_subtle"
             android:clickable="true"
             android:contentDescription="@string/mac_selector_cd"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="10dp"
-            android:paddingEnd="2dp">
+            android:paddingHorizontal="10dp">
 
             <TextView
                 android:id="@+id/textMacSelector"
@@ -68,7 +68,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Editorial Hero Typography Block -->
+    <!-- Editorial Hero Typography Block (fixed geometry to prevent equalizer vertical shift) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -79,7 +79,7 @@
         <!-- Kicker Row: Status Dot + Tabular Label/Timer -->
         <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="20dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -108,6 +108,7 @@
                 android:layout_height="wrap_content"
                 android:fontFeatureSettings="tnum"
                 android:letterSpacing="0.08"
+                android:maxLines="1"
                 android:text="@string/kicker_standby"
                 android:textColor="@color/ink_tertiary"
                 android:textSize="12sp"
@@ -121,29 +122,32 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:letterSpacing="-0.03"
+            android:maxLines="1"
+            android:minHeight="48dp"
             android:text="@string/headline_ready"
             android:textColor="@color/ink_primary"
             android:textSize="38sp"
             android:textStyle="bold" />
 
-        <!-- Actionable Error Line (ONLY visible when an error actually occurs) -->
+        <!-- Reserved Error Slot (INVISIBLE when clear so equalizer never shifts vertically) -->
         <TextView
             android:id="@+id/textErrorBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
             android:lineSpacingExtra="2dp"
             android:maxLines="2"
+            android:minHeight="36dp"
             android:textColor="@color/status_error_text"
             android:textSize="13sp"
-            android:visibility="gone" />
+            android:visibility="invisible" />
 
         <!-- Minimal Permission Row (ONLY visible when RECORD_AUDIO is missing) -->
         <LinearLayout
             android:id="@+id/layoutPermissionPrompt"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:visibility="gone">
@@ -161,11 +165,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginStart="12dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_ripple_pill_subtle"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingHorizontal="6dp"
+                android:paddingHorizontal="12dp"
                 android:text="@string/permission_grant_button"
                 android:textColor="@color/ink_primary"
                 android:textSize="13sp"
@@ -188,8 +192,9 @@
             android:contentDescription="@string/equalizer_cd" />
     </FrameLayout>
 
-    <!-- Bottom Tactile Action Bar -->
+    <!-- Bottom Tactile Action Bar (fixed height, smooth horizontal transition, zero bounce) -->
     <LinearLayout
+        android:id="@+id/layoutActionBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -207,6 +212,7 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:letterSpacing="-0.01"
+            android:stateListAnimator="@null"
             android:text="@string/action_start_mic"
             android:textAllCaps="false"
             android:textColor="@color/ink_on_light"
@@ -214,19 +220,21 @@
             android:textStyle="bold"
             app:backgroundTint="@color/ink_primary"
             app:cornerRadius="28dp"
+            app:elevation="0dp"
             app:icon="@drawable/ic_mic"
             app:iconGravity="textStart"
             app:iconPadding="8dp"
             app:iconSize="20dp"
             app:iconTint="@color/ink_on_light"
-            app:rippleColor="@color/ripple_subtle" />
+            app:rippleColor="@color/ripple_on_light" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/buttonMuteToggle"
             style="@style/Widget.Material3.Button.UnelevatedButton"
-            android:layout_width="56dp"
+            android:layout_width="0dp"
             android:layout_height="56dp"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="0dp"
+            android:alpha="0"
             android:contentDescription="@string/action_mute"
             android:insetLeft="0dp"
             android:insetTop="0dp"
@@ -234,14 +242,16 @@
             android:insetBottom="0dp"
             android:minWidth="0dp"
             android:padding="0dp"
+            android:stateListAnimator="@null"
             android:visibility="gone"
             app:backgroundTint="@color/surface_circle"
             app:cornerRadius="28dp"
+            app:elevation="0dp"
             app:icon="@drawable/ic_mic"
             app:iconGravity="textStart"
             app:iconPadding="0dp"
             app:iconSize="22dp"
             app:iconTint="@color/ink_primary"
-            app:rippleColor="@color/ripple_subtle" />
+            app:rippleColor="@color/ripple_on_dark" />
     </LinearLayout>
 </LinearLayout>

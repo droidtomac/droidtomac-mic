@@ -1,6 +1,9 @@
 package com.droidmic.android.ui
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Intent
@@ -13,6 +16,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.LinearLayout
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +48,7 @@ import com.droidmic.android.service.DroidMicStateRepository
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -61,11 +67,15 @@ class MainActivity : AppCompatActivity() {
     private var pendingConnectAfterPermission = false
     private var isManualExpanded = false
 
+    private var lastMuteButtonActive: Boolean? = null
+    private var muteButtonAnimator: ValueAnimator? = null
+
     private var activeSheetDialog: BottomSheetDialog? = null
     private var activeSheetBinding: SheetMacSettingsBinding? = null
 
     private val statusDotDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL }
     private val statusGlowDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val easeOutInterpolator = DecelerateInterpolator()
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -138,6 +148,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        muteButtonAnimator?.cancel()
+        muteButtonAnimator = null
         activeSheetDialog?.dismiss()
         activeSheetDialog = null
         activeSheetBinding = null
@@ -168,8 +180,8 @@ class MainActivity : AppCompatActivity() {
         binding.buttonGrantPermission.setOnClickListener {
             requestRequiredPermissions(connectAfterGrant = false)
         }
-        attachPressScale(binding.buttonConnectToggle)
-        attachPressScale(binding.buttonMuteToggle)
+        attachPressScale(binding.buttonConnectToggle, pressedScale = 0.988f)
+        attachPressScale(binding.buttonMuteToggle, pressedScale = 0.98f)
 
         binding.buttonConnectToggle.setOnClickListener {
             val current = DroidMicStateRepository.state.value
@@ -195,14 +207,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachPressScale(view: View) {
+    private fun attachPressScale(view: View, pressedScale: Float) {
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).start()
+                    v.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(80L)
+                        .setInterpolator(easeOutInterpolator)
+                        .start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(110L)
+                        .setInterpolator(easeOutInterpolator)
+                        .start()
                 }
             }
             false
@@ -276,7 +298,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         sheetBinding.buttonRefreshDiscovery.setOnClickListener {
-            macDiscovery.restart()
+            sheetBinding.iconRefreshDiscovery.animate().cancel()
+            sheetBinding.iconRefreshDiscovery.rotation = 0f
+            sheetBinding.iconRefreshDiscovery.animate()
+                .rotation(360f)
+                .setDuration(360L)
+                .setInterpolator(easeOutInterpolator)
+                .start()
+            macDiscovery.refresh()
         }
 
         sheetBinding.layoutManualHeader.setOnClickListener {
@@ -337,14 +366,21 @@ class MainActivity : AppCompatActivity() {
     private fun applySheetManualExpanded(expanded: Boolean) {
         val sheet = activeSheetBinding ?: return
         sheet.layoutManualContent.visibility = if (expanded) View.VISIBLE else View.GONE
-        sheet.iconManualChevron.rotation = if (expanded) 180f else 0f
+        sheet.iconManualChevron.animate()
+            .rotation(if (expanded) 180f else 0f)
+            .setDuration(140L)
+            .setInterpolator(easeOutInterpolator)
+            .start()
     }
 
     private fun updateSheetDiscoveryViews(macs: List<DiscoveredMac>, scanning: Boolean) {
         val sheet = activeSheetBinding ?: return
-        sheet.textDiscoveryEmpty.visibility = if (macs.isEmpty()) View.VISIBLE else View.GONE
-        sheet.recyclerDiscoveredMacs.visibility = if (macs.isEmpty()) View.GONE else View.VISIBLE
-        sheet.textDiscoveryStatus.visibility = if (scanning && macs.isEmpty()) View.VISIBLE else View.GONE
+        val hasMacs = macs.isNotEmpty()
+        sheet.recyclerDiscoveredMacs.visibility = if (hasMacs) View.VISIBLE else View.GONE
+        sheet.layoutDiscoveryEmptyState.visibility = if (hasMacs) View.GONE else View.VISIBLE
+        if (!hasMacs) {
+            sheet.textDiscoveryStatus.visibility = if (scanning) View.VISIBLE else View.GONE
+        }
     }
 
     private fun updateSheetTelemetryAndInputLock(snapshot: StreamingSnapshot) {
@@ -584,13 +620,14 @@ class MainActivity : AppCompatActivity() {
         }
         binding.textHeadline.setText(headlineRes)
 
-        // 3. Error Line ONLY when error occurs (zero filler subtitle otherwise)
+        // 3. Reserved Error Line (INVISIBLE when clear so equalizer never shifts)
         val error = snapshot.error
         if (error != null) {
             binding.textErrorBanner.visibility = View.VISIBLE
             binding.textErrorBanner.text = StreamingErrorFormatter.format(this, error)
         } else {
-            binding.textErrorBanner.visibility = View.GONE
+            binding.textErrorBanner.visibility = View.INVISIBLE
+            binding.textErrorBanner.text = ""
         }
 
         // 4. Centerpiece Colored Vertical Equalizer
@@ -603,6 +640,9 @@ class MainActivity : AppCompatActivity() {
 
         // 5. Bottom Tactile Action Bar
         val active = snapshot.isStreamingOrConnecting
+        val rippleOnDark = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ripple_on_dark))
+        val rippleOnLight = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.ripple_on_light))
+
         if (active) {
             val darkSurface = ContextCompat.getColor(this, R.color.surface_elevated)
             val whiteInk = ContextCompat.getColor(this, R.color.ink_primary)
@@ -611,6 +651,7 @@ class MainActivity : AppCompatActivity() {
             binding.buttonConnectToggle.setTextColor(whiteInk)
             binding.buttonConnectToggle.setIconResource(R.drawable.ic_stop)
             binding.buttonConnectToggle.iconTint = ColorStateList.valueOf(whiteInk)
+            binding.buttonConnectToggle.rippleColor = rippleOnDark
         } else {
             val whiteFill = ContextCompat.getColor(this, R.color.ink_primary)
             val obsidianInk = ContextCompat.getColor(this, R.color.ink_on_light)
@@ -619,9 +660,10 @@ class MainActivity : AppCompatActivity() {
             binding.buttonConnectToggle.setTextColor(obsidianInk)
             binding.buttonConnectToggle.setIconResource(R.drawable.ic_mic)
             binding.buttonConnectToggle.iconTint = ColorStateList.valueOf(obsidianInk)
+            binding.buttonConnectToggle.rippleColor = rippleOnLight
         }
 
-        binding.buttonMuteToggle.visibility = if (active) View.VISIBLE else View.GONE
+        updateMuteButtonPresence(active = active)
         binding.buttonMuteToggle.isEnabled = active
         if (snapshot.isMuted) {
             val whiteFill = ContextCompat.getColor(this, R.color.ink_primary)
@@ -629,6 +671,7 @@ class MainActivity : AppCompatActivity() {
             binding.buttonMuteToggle.backgroundTintList = ColorStateList.valueOf(whiteFill)
             binding.buttonMuteToggle.setIconResource(R.drawable.ic_mic_off)
             binding.buttonMuteToggle.iconTint = ColorStateList.valueOf(obsidianInk)
+            binding.buttonMuteToggle.rippleColor = rippleOnLight
             binding.buttonMuteToggle.contentDescription = getString(R.string.action_unmute)
         } else {
             val darkCircle = ContextCompat.getColor(this, R.color.surface_circle)
@@ -636,7 +679,63 @@ class MainActivity : AppCompatActivity() {
             binding.buttonMuteToggle.backgroundTintList = ColorStateList.valueOf(darkCircle)
             binding.buttonMuteToggle.setIconResource(R.drawable.ic_mic)
             binding.buttonMuteToggle.iconTint = ColorStateList.valueOf(whiteInk)
+            binding.buttonMuteToggle.rippleColor = rippleOnDark
             binding.buttonMuteToggle.contentDescription = getString(R.string.action_mute)
+        }
+    }
+
+    private fun updateMuteButtonPresence(active: Boolean) {
+        val density = resources.displayMetrics.density
+        val targetWidthPx = (56f * density).roundToInt()
+        val targetMarginPx = (12f * density).roundToInt()
+        val previous = lastMuteButtonActive
+        lastMuteButtonActive = active
+
+        if (previous == active) return
+
+        muteButtonAnimator?.cancel()
+        val muteBtn = binding.buttonMuteToggle
+        val params = muteBtn.layoutParams as LinearLayout.LayoutParams
+
+        // Skip animation on initial render
+        if (previous == null) {
+            params.width = if (active) targetWidthPx else 0
+            params.marginStart = if (active) targetMarginPx else 0
+            muteBtn.layoutParams = params
+            muteBtn.alpha = if (active) 1f else 0f
+            muteBtn.visibility = if (active) View.VISIBLE else View.GONE
+            return
+        }
+
+        if (active) {
+            muteBtn.visibility = View.VISIBLE
+        }
+        val startFraction = if (params.width > 0) {
+            (params.width.toFloat() / targetWidthPx.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val endFraction = if (active) 1f else 0f
+
+        muteButtonAnimator = ValueAnimator.ofFloat(startFraction, endFraction).apply {
+            duration = 160L
+            interpolator = easeOutInterpolator
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                val lp = muteBtn.layoutParams as LinearLayout.LayoutParams
+                lp.width = (targetWidthPx * f).roundToInt()
+                lp.marginStart = (targetMarginPx * f).roundToInt()
+                muteBtn.layoutParams = lp
+                muteBtn.alpha = f
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!active) {
+                        muteBtn.visibility = View.GONE
+                    }
+                }
+            })
+            start()
         }
     }
 

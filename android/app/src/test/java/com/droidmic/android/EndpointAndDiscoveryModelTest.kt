@@ -1,5 +1,6 @@
 package com.droidmic.android
 
+import com.droidmic.android.discovery.MacDiscoveryTracker
 import com.droidmic.android.discovery.MdnsMacDiscovery
 import com.droidmic.android.model.DiscoveredMac
 import com.droidmic.android.model.EndpointValidator
@@ -234,5 +235,50 @@ class EndpointAndDiscoveryModelTest {
         val explicitManual = EndpointPreferences.normalizeLoadedEndpoint("192.168.1.10", "48000")
         assertEquals("192.168.1.10", explicitManual.host)
         assertEquals("48000", explicitManual.port)
+    }
+
+    @Test
+    fun refreshPreservesExistingMacsImmediatelyAndMergesUpdatesWithoutClearing() {
+        val tracker = MacDiscoveryTracker()
+        val macA = sampleMac(serviceName = "MacA", displayName = "Alpha Mac", host = "192.168.1.10", port = 52001)
+        val macB = sampleMac(serviceName = "MacB", displayName = "Beta Mac", host = "192.168.1.20", port = 52002)
+
+        tracker.onDiscovered(macA)
+        tracker.onDiscovered(macB)
+        assertEquals(listOf(macA, macB), tracker.snapshot())
+
+        // Refresh must NOT emit an empty list or clear existing Macs immediately.
+        val duringRefresh = tracker.beginRefresh(generation = 2L)
+        assertEquals(listOf(macA, macB), duringRefresh)
+
+        // MacA re-announces with a new port; MacC is newly discovered; MacB stays visible during grace window.
+        val macAUpdated = macA.copy(port = 59001)
+        val macC = sampleMac(serviceName = "MacC", displayName = "Gamma Mac", host = "192.168.1.30", port = 52003)
+        assertEquals(listOf(macAUpdated, macB), tracker.onDiscovered(macAUpdated))
+        assertEquals(listOf(macAUpdated, macB, macC), tracker.onDiscovered(macC))
+
+        // After the grace window expires, only MacB (never re-seen) is pruned.
+        val afterGrace = tracker.finishRefreshGraceWindow(generation = 2L)
+        assertEquals(listOf(macAUpdated, macC), afterGrace)
+        assertEquals(listOf(macAUpdated, macC), tracker.snapshot())
+    }
+
+    @Test
+    fun supersededRefreshGraceWindowDoesNotPruneActiveMacs() {
+        val tracker = MacDiscoveryTracker()
+        val macA = sampleMac(serviceName = "MacA", displayName = "Alpha Mac", host = "192.168.1.10", port = 52001)
+        tracker.onDiscovered(macA)
+
+        tracker.beginRefresh(generation = 2L)
+        tracker.beginRefresh(generation = 3L)
+
+        // Stale timer callback for generation 2 must be ignored.
+        assertNull(tracker.finishRefreshGraceWindow(generation = 2L))
+        assertEquals(listOf(macA), tracker.snapshot())
+
+        // Re-seeing MacA in generation 3 keeps it after generation 3 grace window finishes (returns null = no change).
+        tracker.onDiscovered(macA)
+        assertNull(tracker.finishRefreshGraceWindow(generation = 3L))
+        assertEquals(listOf(macA), tracker.snapshot())
     }
 }

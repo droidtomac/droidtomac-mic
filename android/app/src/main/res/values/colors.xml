@@ -14,7 +14,8 @@
 
     <color name="hairline_subtle">#1AFFFFFF</color>
     <color name="sheet_handle">#33FFFFFF</color>
-    <color name="ripple_subtle">#22FFFFFF</color>
+    <color name="ripple_on_dark">#14FFFFFF</color>
+    <color name="ripple_on_light">#14000000</color>
 
     <!-- Editorial Status Indicators -->
     <color name="status_live">#EF4444</color>

@@ -6,9 +6,12 @@
     android:background="@drawable/bg_bottom_sheet"
     android:overScrollMode="never">
 
+    <!-- Stable minHeight anchored at top so expanding Manual IP at bottom never shifts upper sections -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="top"
+        android:minHeight="456dp"
         android:orientation="vertical"
         android:paddingBottom="28dp">
 
@@ -41,15 +44,17 @@
             <LinearLayout
                 android:id="@+id/buttonRefreshDiscovery"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_height="36dp"
+                android:layout_marginEnd="-10dp"
+                android:background="@drawable/bg_ripple_pill_subtle"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="8dp">
+                android:paddingHorizontal="10dp">
 
                 <ImageView
+                    android:id="@+id/iconRefreshDiscovery"
                     android:layout_width="15dp"
                     android:layout_height="15dp"
                     android:contentDescription="@null"
@@ -60,6 +65,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="5dp"
+                    android:maxLines="1"
                     android:text="@string/discovery_refresh"
                     android:textColor="@color/ink_secondary"
                     android:textSize="12sp"
@@ -67,141 +73,57 @@
             </LinearLayout>
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/textDiscoveryStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:paddingHorizontal="24dp"
-            android:text="@string/discovery_scanning"
-            android:textColor="@color/ink_tertiary"
-            android:textSize="12sp" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerDiscoveredMacs"
+        <!-- Stable Mac List / Empty Container (minHeight prevents collapse/jump) -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:nestedScrollingEnabled="false"
-            android:paddingHorizontal="12dp" />
+            android:minHeight="62dp">
 
-        <TextView
-            android:id="@+id/textDiscoveryEmpty"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:paddingHorizontal="24dp"
-            android:text="@string/discovery_empty"
-            android:textColor="@color/ink_tertiary"
-            android:textSize="13sp" />
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerDiscoveredMacs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false"
+                android:paddingHorizontal="12dp" />
+
+            <LinearLayout
+                android:id="@+id/layoutDiscoveryEmptyState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="6dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/textDiscoveryStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/discovery_scanning"
+                    android:textColor="@color/ink_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/textDiscoveryEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="@string/discovery_empty"
+                    android:textColor="@color/ink_tertiary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </FrameLayout>
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginHorizontal="24dp"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="12dp"
             android:background="@color/hairline_subtle" />
 
-        <!-- Section 2: Manual IP + Port Fallback -->
-        <LinearLayout
-            android:id="@+id/layoutManualHeader"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="24dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/section_manual_connect"
-                android:textColor="@color/ink_secondary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <ImageView
-                android:id="@+id/iconManualChevron"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_chevron_down"
-                app:tint="@color/ink_tertiary" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/layoutManualContent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingHorizontal="24dp"
-            android:paddingBottom="16dp"
-            android:visibility="gone">
-
-            <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="2"
-                android:hint="@string/hint_host"
-                app:boxBackgroundColor="@color/surface_input"
-                app:boxCornerRadiusBottomEnd="12dp"
-                app:boxCornerRadiusBottomStart="12dp"
-                app:boxCornerRadiusTopEnd="12dp"
-                app:boxCornerRadiusTopStart="12dp"
-                app:boxStrokeColor="@color/hairline_subtle"
-                app:hintTextColor="@color/ink_secondary">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/editHost"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:imeOptions="actionNext"
-                    android:inputType="textNoSuggestions|textUri"
-                    android:maxLines="1"
-                    android:textColor="@color/ink_primary"
-                    android:textSize="14sp" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:layout_weight="1"
-                android:hint="@string/hint_port"
-                app:boxBackgroundColor="@color/surface_input"
-                app:boxCornerRadiusBottomEnd="12dp"
-                app:boxCornerRadiusBottomStart="12dp"
-                app:boxCornerRadiusTopEnd="12dp"
-                app:boxCornerRadiusTopStart="12dp"
-                app:boxStrokeColor="@color/hairline_subtle"
-                app:hintTextColor="@color/ink_secondary"
-                app:placeholderText="@string/placeholder_port">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/editPort"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:imeOptions="actionDone"
-                    android:inputType="number"
-                    android:maxLength="5"
-                    android:maxLines="1"
-                    android:textColor="@color/ink_primary"
-                    android:textSize="14sp" />
-            </com.google.android.material.textfield.TextInputLayout>
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginHorizontal="24dp"
-            android:background="@color/hairline_subtle" />
-
-        <!-- Section 3: App Language Selector -->
+        <!-- Section 2: App Language Selector -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -279,7 +201,7 @@
             android:layout_marginHorizontal="24dp"
             android:background="@color/hairline_subtle" />
 
-        <!-- Section 4: Live Telemetry Summary -->
+        <!-- Section 3: Live Telemetry Summary -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -366,7 +288,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Section 5: Android 16+ Live Updates / Now Bar Opt-In Row (visible only when API 36+ & not promoted) -->
+        <!-- Section 4: Android 16+ Live Updates / Now Bar Opt-In Row (visible only when API 36+ & not promoted) -->
         <LinearLayout
             android:id="@+id/layoutLiveUpdatesSection"
             android:layout_width="match_parent"
@@ -386,7 +308,7 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="24dp"
-                android:paddingTop="16dp">
+                android:paddingVertical="14dp">
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -414,18 +336,120 @@
                 <TextView
                     android:id="@+id/buttonOpenLiveUpdateSettings"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
+                    android:layout_height="36dp"
                     android:layout_marginStart="12dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/bg_ripple_pill_subtle"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
+                    android:paddingHorizontal="12dp"
                     android:text="@string/live_updates_settings_button"
                     android:textColor="@color/ink_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginHorizontal="24dp"
+            android:background="@color/hairline_subtle" />
+
+        <!-- Section 5: Manual IP + Port Fallback (at bottom — expands strictly downward into reserved space) -->
+        <LinearLayout
+            android:id="@+id/layoutManualHeader"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_ripple_row_subtle"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/section_manual_connect"
+                android:textColor="@color/ink_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/iconManualChevron"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_chevron_down"
+                app:tint="@color/ink_tertiary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layoutManualContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="4dp"
+            android:visibility="gone">
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="2"
+                android:hint="@string/hint_host"
+                app:boxBackgroundColor="@color/surface_input"
+                app:boxCornerRadiusBottomEnd="12dp"
+                app:boxCornerRadiusBottomStart="12dp"
+                app:boxCornerRadiusTopEnd="12dp"
+                app:boxCornerRadiusTopStart="12dp"
+                app:boxStrokeColor="@color/hairline_subtle"
+                app:hintTextColor="@color/ink_secondary">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/editHost"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:imeOptions="actionNext"
+                    android:inputType="textNoSuggestions|textUri"
+                    android:maxLines="1"
+                    android:textColor="@color/ink_primary"
+                    android:textSize="14sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:hint="@string/hint_port"
+                app:boxBackgroundColor="@color/surface_input"
+                app:boxCornerRadiusBottomEnd="12dp"
+                app:boxCornerRadiusBottomStart="12dp"
+                app:boxCornerRadiusTopEnd="12dp"
+                app:boxCornerRadiusTopStart="12dp"
+                app:boxStrokeColor="@color/hairline_subtle"
+                app:hintTextColor="@color/ink_secondary"
+                app:placeholderText="@string/placeholder_port">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/editPort"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:imeOptions="actionDone"
+                    android:inputType="number"
+                    android:maxLength="5"
+                    android:maxLines="1"
+                    android:textColor="@color/ink_primary"
+                    android:textSize="14sp" />
+            </com.google.android.material.textfield.TextInputLayout>
         </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

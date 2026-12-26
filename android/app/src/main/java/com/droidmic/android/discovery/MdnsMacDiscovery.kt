@@ -12,6 +12,66 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.net.InetAddress
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+/**
+ * Pure, JVM-testable reconciliation tracker for discovered Macs.
+ *
+ * Preserves currently visible Macs across manual refresh restarts and only prunes
+ * entries that are not re-seen after the refresh grace window elapses, preventing
+ * empty-state / list-collapse flicker when the user taps Refresh.
+ */
+internal class MacDiscoveryTracker {
+    private val macsByServiceName = LinkedHashMap<String, DiscoveredMac>()
+    private var activeRefreshGeneration: Long? = null
+    private val seenInActiveRefresh = HashSet<String>()
+
+    fun snapshot(): List<DiscoveredMac> =
+        macsByServiceName.values.sortedWith(
+            compareBy<DiscoveredMac> { it.displayName.lowercase() }
+                .thenBy { it.serviceName },
+        )
+
+    fun beginRefresh(generation: Long): List<DiscoveredMac> {
+        activeRefreshGeneration = generation
+        seenInActiveRefresh.clear()
+        return snapshot()
+    }
+
+    fun onDiscovered(mac: DiscoveredMac): List<DiscoveredMac> {
+        macsByServiceName[mac.serviceName] = mac
+        if (activeRefreshGeneration != null) {
+            seenInActiveRefresh.add(mac.serviceName)
+        }
+        return snapshot()
+    }
+
+    fun onLost(serviceName: String): List<DiscoveredMac>? {
+        seenInActiveRefresh.remove(serviceName)
+        if (macsByServiceName.remove(serviceName) == null) return null
+        return snapshot()
+    }
+
+    fun finishRefreshGraceWindow(generation: Long): List<DiscoveredMac>? {
+        if (activeRefreshGeneration != generation) return null
+        activeRefreshGeneration = null
+        val staleKeys = macsByServiceName.keys.filter { it !in seenInActiveRefresh }
+        seenInActiveRefresh.clear()
+        if (staleKeys.isEmpty()) return null
+        for (key in staleKeys) {
+            macsByServiceName.remove(key)
+        }
+        return snapshot()
+    }
+
+    fun clearAll(): List<DiscoveredMac> {
+        macsByServiceName.clear()
+        activeRefreshGeneration = null
+        seenInActiveRefresh.clear()
+        return emptyList()
+    }
+}
 
 /**
  * Discovers DroidMic macOS receivers advertising `_droidmic._udp.` via Android [NsdManager].
@@ -28,27 +88,87 @@ class MdnsMacDiscovery(context: Context) {
     val isDiscovering: StateFlow<Boolean> = _isDiscovering.asStateFlow()
 
     private val lock = Any()
-    private val macsByServiceName = LinkedHashMap<String, DiscoveredMac>()
+    private val tracker = MacDiscoveryTracker()
     private val resolveQueue = ArrayDeque<NsdServiceInfo>()
     private var resolveInFlight = false
+    private var discoveryGeneration: Long = 0L
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var pendingPruneTask: ScheduledFuture<*>? = null
 
     // API 34+ active ServiceInfoCallback registrations keyed by serviceName
     private val serviceInfoCallbacks = LinkedHashMap<String, Any>()
     private val callbackExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "DroidMic-NsdCallback").apply { isDaemon = true }
     }
+    private val pruneScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "DroidMic-NsdRefreshPrune").apply { isDaemon = true }
+    }
 
     fun start() {
         synchronized(lock) {
             if (discoveryListener != null) return
-            acquireMulticastLock()
-            val listener = createDiscoveryListener()
-            discoveryListener = listener
-            try {
-                nsdManager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
-            } catch (_: Throwable) {
+            discoveryGeneration += 1L
+            startDiscoveryLocked(generation = discoveryGeneration)
+        }
+    }
+
+    /**
+     * Softly restarts mDNS discovery while keeping currently displayed Macs visible
+     * during the re-discovery grace window so the UI never flashes empty.
+     */
+    fun refresh() {
+        synchronized(lock) {
+            pendingPruneTask?.cancel(false)
+            pendingPruneTask = null
+
+            discoveryGeneration += 1L
+            val generation = discoveryGeneration
+
+            tearDownActiveSessionLocked()
+            tracker.beginRefresh(generation)
+            startDiscoveryLocked(generation = generation)
+
+            pendingPruneTask = pruneScheduler.schedule(
+                {
+                    synchronized(lock) {
+                        if (discoveryGeneration != generation) return@synchronized
+                        val pruned = tracker.finishRefreshGraceWindow(generation)
+                        if (pruned != null) {
+                            publishIfChangedLocked(pruned)
+                        }
+                    }
+                },
+                REFRESH_GRACE_WINDOW_MS,
+                TimeUnit.MILLISECONDS,
+            )
+        }
+    }
+
+    fun restart() {
+        refresh()
+    }
+
+    fun stop() {
+        synchronized(lock) {
+            pendingPruneTask?.cancel(false)
+            pendingPruneTask = null
+            discoveryGeneration += 1L
+            tearDownActiveSessionLocked()
+            publishIfChangedLocked(tracker.clearAll())
+            _isDiscovering.value = false
+            releaseMulticastLock()
+        }
+    }
+
+    private fun startDiscoveryLocked(generation: Long) {
+        acquireMulticastLock()
+        val listener = createDiscoveryListener(generation)
+        discoveryListener = listener
+        try {
+            nsdManager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (_: Throwable) {
+            if (discoveryGeneration == generation) {
                 discoveryListener = null
                 _isDiscovering.value = false
                 releaseMulticastLock()
@@ -56,28 +176,17 @@ class MdnsMacDiscovery(context: Context) {
         }
     }
 
-    fun restart() {
-        stop()
-        start()
-    }
-
-    fun stop() {
-        synchronized(lock) {
-            val listener = discoveryListener
-            discoveryListener = null
-            if (listener != null) {
-                runCatching { nsdManager.stopServiceDiscovery(listener) }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                unregisterAllServiceInfoCallbacksLocked()
-            }
-            resolveQueue.clear()
-            resolveInFlight = false
-            macsByServiceName.clear()
-            _discoveredMacs.value = emptyList()
-            _isDiscovering.value = false
-            releaseMulticastLock()
+    private fun tearDownActiveSessionLocked() {
+        val listener = discoveryListener
+        discoveryListener = null
+        if (listener != null) {
+            runCatching { nsdManager.stopServiceDiscovery(listener) }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            unregisterAllServiceInfoCallbacksLocked()
+        }
+        resolveQueue.clear()
+        resolveInFlight = false
     }
 
     private fun acquireMulticastLock() {
@@ -101,57 +210,77 @@ class MdnsMacDiscovery(context: Context) {
         }
     }
 
-    private fun createDiscoveryListener(): NsdManager.DiscoveryListener =
+    private fun createDiscoveryListener(generation: Long): NsdManager.DiscoveryListener =
         object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {
-                _isDiscovering.value = true
+                synchronized(lock) {
+                    if (discoveryGeneration != generation) return
+                    _isDiscovering.value = true
+                }
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (!matchesServiceType(serviceInfo.serviceType)) return
                 synchronized(lock) {
-                    if (discoveryListener == null) return
+                    if (discoveryGeneration != generation || discoveryListener == null) return
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        registerServiceInfoCallbackApi34Locked(serviceInfo)
+                        registerServiceInfoCallbackApi34Locked(serviceInfo, generation)
                     } else {
-                        enqueueLegacyResolveLocked(serviceInfo)
+                        enqueueLegacyResolveLocked(serviceInfo, generation)
                     }
                 }
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 synchronized(lock) {
+                    if (discoveryGeneration != generation) return
                     val key = serviceInfo.serviceName
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         unregisterServiceInfoCallbackApi34Locked(key)
                     }
-                    if (macsByServiceName.remove(key) != null) {
-                        publishSnapshotLocked()
+                    val updated = tracker.onLost(key)
+                    if (updated != null) {
+                        publishIfChangedLocked(updated)
                     }
                 }
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
-                _isDiscovering.value = false
+                synchronized(lock) {
+                    if (discoveryGeneration != generation) return
+                    _isDiscovering.value = false
+                }
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                stop()
+                synchronized(lock) {
+                    if (discoveryGeneration != generation) return
+                    tearDownActiveSessionLocked()
+                    _isDiscovering.value = false
+                    releaseMulticastLock()
+                }
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                _isDiscovering.value = false
+                synchronized(lock) {
+                    if (discoveryGeneration != generation) return
+                    _isDiscovering.value = false
+                }
             }
         }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    private fun registerServiceInfoCallbackApi34Locked(serviceInfo: NsdServiceInfo) {
+    private fun registerServiceInfoCallbackApi34Locked(
+        serviceInfo: NsdServiceInfo,
+        generation: Long,
+    ) {
         val name = serviceInfo.serviceName
         if (serviceInfoCallbacks.containsKey(name)) return
 
         val callback = object : NsdManager.ServiceInfoCallback {
             override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
                 synchronized(lock) {
+                    if (discoveryGeneration != generation) return
                     serviceInfoCallbacks.remove(name)
                 }
             }
@@ -167,21 +296,24 @@ class MdnsMacDiscovery(context: Context) {
                     txtAttributes = updatedInfo.attributes,
                 )
                 synchronized(lock) {
-                    macsByServiceName[updatedInfo.serviceName] = mac
-                    publishSnapshotLocked()
+                    if (discoveryGeneration != generation) return
+                    publishIfChangedLocked(tracker.onDiscovered(mac))
                 }
             }
 
             override fun onServiceLost() {
                 synchronized(lock) {
-                    if (macsByServiceName.remove(name) != null) {
-                        publishSnapshotLocked()
+                    if (discoveryGeneration != generation) return
+                    val updated = tracker.onLost(name)
+                    if (updated != null) {
+                        publishIfChangedLocked(updated)
                     }
                 }
             }
 
             override fun onServiceInfoCallbackUnregistered() {
                 synchronized(lock) {
+                    if (discoveryGeneration != generation) return
                     serviceInfoCallbacks.remove(name)
                 }
             }
@@ -212,16 +344,16 @@ class MdnsMacDiscovery(context: Context) {
         }
     }
 
-    private fun enqueueLegacyResolveLocked(serviceInfo: NsdServiceInfo) {
+    private fun enqueueLegacyResolveLocked(serviceInfo: NsdServiceInfo, generation: Long) {
         if (resolveQueue.none { it.serviceName == serviceInfo.serviceName }) {
             resolveQueue.addLast(serviceInfo)
         }
-        drainLegacyResolveQueueLocked()
+        drainLegacyResolveQueueLocked(generation)
     }
 
     @Suppress("DEPRECATION")
-    private fun drainLegacyResolveQueueLocked() {
-        if (resolveInFlight || discoveryListener == null) return
+    private fun drainLegacyResolveQueueLocked(generation: Long) {
+        if (resolveInFlight || discoveryListener == null || discoveryGeneration != generation) return
         val next = resolveQueue.removeFirstOrNull() ?: return
         resolveInFlight = true
         runCatching {
@@ -230,8 +362,9 @@ class MdnsMacDiscovery(context: Context) {
                 object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                         synchronized(lock) {
+                            if (discoveryGeneration != generation) return
                             resolveInFlight = false
-                            drainLegacyResolveQueueLocked()
+                            drainLegacyResolveQueueLocked(generation)
                         }
                     }
 
@@ -242,35 +375,37 @@ class MdnsMacDiscovery(context: Context) {
                         val host = DiscoveredMac.selectPreferredHost(addresses)
                         val port = resolved.port
                         synchronized(lock) {
+                            if (discoveryGeneration != generation) return
                             if (host != null && port in 1..65535) {
-                                macsByServiceName[resolved.serviceName] =
-                                    DiscoveredMac.fromResolvedService(
-                                        serviceName = resolved.serviceName,
-                                        host = host,
-                                        port = port,
-                                        txtAttributes = resolved.attributes,
-                                    )
-                                publishSnapshotLocked()
+                                val mac = DiscoveredMac.fromResolvedService(
+                                    serviceName = resolved.serviceName,
+                                    host = host,
+                                    port = port,
+                                    txtAttributes = resolved.attributes,
+                                )
+                                publishIfChangedLocked(tracker.onDiscovered(mac))
                             }
                             resolveInFlight = false
-                            drainLegacyResolveQueueLocked()
+                            drainLegacyResolveQueueLocked(generation)
                         }
                     }
                 },
             )
         }.onFailure {
             resolveInFlight = false
-            drainLegacyResolveQueueLocked()
+            drainLegacyResolveQueueLocked(generation)
         }
     }
 
-    private fun publishSnapshotLocked() {
-        _discoveredMacs.value = macsByServiceName.values
-            .sortedBy { it.displayName.lowercase() }
+    private fun publishIfChangedLocked(next: List<DiscoveredMac>) {
+        if (_discoveredMacs.value != next) {
+            _discoveredMacs.value = next
+        }
     }
 
     companion object {
         const val SERVICE_TYPE = "_droidmic._udp."
+        internal const val REFRESH_GRACE_WINDOW_MS = 2_800L
 
         internal fun matchesServiceType(rawType: String?): Boolean {
             if (rawType.isNullOrBlank()) return false

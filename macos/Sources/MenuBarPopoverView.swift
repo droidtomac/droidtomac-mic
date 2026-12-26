@@ -9,6 +9,7 @@ struct MenuBarPopoverView: View {
     @State private var isDetailsExpanded = false
     @State private var copiedEndpoint = false
     @State private var copiedBrewCommand = false
+    @State private var refreshSpinDegrees = 0.0
 
     // Concept C: Obsidian Monochrome tokens
     private let obsidianSurface = Color(red: 0x0F / 255.0, green: 0x0F / 255.0, blue: 0x0F / 255.0)
@@ -54,6 +55,10 @@ struct MenuBarPopoverView: View {
         "\(Int((bridge.gain * 100.0).rounded()))%"
     }
 
+    private var isGainModified: Bool {
+        abs(bridge.gain - 1.0) > 0.01
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             headerSection
@@ -84,19 +89,21 @@ struct MenuBarPopoverView: View {
 
             volumeAndMuteSection
 
-            if isDetailsExpanded {
-                hairline
-                detailsDrawerSection
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
             hairline
 
             footerSection
+
+            // Strictly below footer so expanding Details grows only downward
+            // and never shifts the header, equalizer, volume controls, or footer.
+            if isDetailsExpanded {
+                hairline
+                detailsDrawerSection
+            }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
-        .frame(width: 296)
+        .frame(width: 296, alignment: .top)
+        .fixedSize(horizontal: true, vertical: true)
         .background(obsidianSurface)
         .preferredColorScheme(.dark)
     }
@@ -109,50 +116,48 @@ struct MenuBarPopoverView: View {
             .frame(height: 1)
     }
 
-    // MARK: - Top Editorial Header
+    // MARK: - Top Editorial Header (Fixed Heights & Reserved Timer Slot)
 
     private var headerSection: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(headlineText)
                     .font(.system(size: 20, weight: .bold))
                     .tracking(-0.5)
                     .foregroundStyle(inkPrimary)
                     .lineLimit(1)
+                    .frame(height: 24, alignment: .leading)
 
                 Text(peerLineText)
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(inkSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .frame(height: 16, alignment: .leading)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
-            HStack(spacing: 8) {
-                if bridge.isConnected {
-                    HStack(spacing: 5) {
-                        ZStack {
-                            if !bridge.isMuted {
-                                Circle()
-                                    .fill(liveRed.opacity(0.32))
-                                    .frame(width: 12, height: 12)
-                            }
-                            Circle()
-                                .fill(bridge.isMuted ? inkSecondary : liveRed)
-                                .frame(width: 6, height: 6)
-                        }
-                        Text(bridge.formattedSessionDuration)
-                            .font(.system(size: 12, weight: .medium).monospacedDigit())
-                            .foregroundStyle(bridge.isMuted ? inkSecondary : inkPrimary)
+            HStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    ZStack {
+                        Circle()
+                            .fill(liveRed.opacity(bridge.isConnected && !bridge.isMuted ? 0.30 : 0.0))
+                            .frame(width: 12, height: 12)
+                        Circle()
+                            .fill(bridge.isMuted ? inkSecondary : liveRed)
+                            .frame(width: 6, height: 6)
                     }
-                    .padding(.top, 4)
+                    Text(bridge.formattedSessionDuration)
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(bridge.isMuted ? inkSecondary : inkPrimary)
                 }
+                .frame(width: 56, height: 26, alignment: .trailing)
+                .opacity(bridge.isConnected ? 1 : 0)
+                .accessibilityHidden(!bridge.isConnected)
 
                 Button {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        isDetailsExpanded.toggle()
-                    }
+                    isDetailsExpanded.toggle()
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .semibold))
@@ -164,11 +169,12 @@ struct MenuBarPopoverView: View {
                         )
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .circle))
                 .help(l10n.string("action.details"))
                 .accessibilityLabel(l10n.string("action.details"))
             }
         }
+        .frame(height: 43, alignment: .top)
     }
 
     // MARK: - Inline Safety Banners (Zero Card Boxes)
@@ -215,7 +221,7 @@ struct MenuBarPopoverView: View {
                         .padding(.vertical, 5)
                         .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
             }
 
             HStack(spacing: 10) {
@@ -229,7 +235,7 @@ struct MenuBarPopoverView: View {
                         .padding(.vertical, 5)
                         .background(inkPrimary, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
 
                 if let url = URL(string: "https://existential.audio/blackhole/") {
                     Link(l10n.string("blackhole.download"), destination: url)
@@ -261,7 +267,7 @@ struct MenuBarPopoverView: View {
                         .padding(.vertical, 4)
                         .background(inkPrimary, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
             }
             Spacer(minLength: 0)
         }
@@ -286,14 +292,14 @@ struct MenuBarPopoverView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(warningAmber)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
                 }
             }
             Spacer(minLength: 0)
         }
     }
 
-    // MARK: - Mic Volume + Circular Mute Toggle
+    // MARK: - Mic Volume + Circular Mute Toggle (Zero Layout Shift on Reset Button)
 
     private var volumeAndMuteSection: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -305,20 +311,25 @@ struct MenuBarPopoverView: View {
 
                     Spacer(minLength: 4)
 
-                    if abs(bridge.gain - 1.0) > 0.01 {
-                        Button {
-                            bridge.setGain(1.0)
-                        } label: {
-                            Text(l10n.string("audio.volume_reset"))
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(inkTertiary)
-                        }
-                        .buttonStyle(.plain)
+                    // Always occupy layout space to prevent horizontal jump when gain leaves/returns to 100%.
+                    Button {
+                        bridge.setGain(1.0)
+                    } label: {
+                        Text(l10n.string("audio.volume_reset"))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(inkTertiary)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
                     }
+                    .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+                    .opacity(isGainModified ? 1 : 0)
+                    .allowsHitTesting(isGainModified)
+                    .accessibilityHidden(!isGainModified)
 
                     Text(volumePercentText)
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(inkPrimary)
+                        .frame(width: 36, alignment: .trailing)
                 }
 
                 MonochromeVolumeSlider(
@@ -343,13 +354,65 @@ struct MenuBarPopoverView: View {
                         in: Circle()
                     )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
             .help(bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"))
             .accessibilityLabel(bridge.isMuted ? l10n.string("audio.unmute") : l10n.string("audio.mute"))
         }
     }
 
-    // MARK: - Inline Details Drawer
+    // MARK: - Clean Footer Row (Anchored Above Details Drawer)
+
+    private var footerSection: some View {
+        HStack(spacing: 6) {
+            Button {
+                openMacSoundSettings()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "speaker.wave.2")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Text(l10n.string("action.open_sound_settings"))
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(inkPrimary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+            .padding(.leading, -6)
+
+            Spacer(minLength: 4)
+
+            Button {
+                isDetailsExpanded.toggle()
+            } label: {
+                Text(l10n.string("action.details"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isDetailsExpanded ? inkPrimary : inkSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+
+            Text("·")
+                .font(.system(size: 12))
+                .foregroundStyle(inkTertiary)
+
+            Button {
+                onQuit()
+            } label: {
+                Text(l10n.string("action.quit"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(inkSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+            .padding(.trailing, -6)
+            .keyboardShortcut("q", modifiers: .command)
+        }
+    }
+
+    // MARK: - Inline Details Drawer (Expands Strictly Downward Below Footer)
 
     private var detailsDrawerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -361,13 +424,19 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(inkTertiary)
                     Spacer()
                     Button {
+                        withAnimation(.easeOut(duration: 0.32)) {
+                            refreshSpinDegrees += 360.0
+                        }
                         bridge.refreshOutputDevices(preserveExplicitSelection: true)
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(inkSecondary)
+                            .rotationEffect(.degrees(refreshSpinDegrees))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ObsidianPressButtonStyle(hoverShape: .circle))
                     .help(l10n.string("output.refresh_help"))
                     .accessibilityLabel(l10n.string("output.refresh_help"))
                 }
@@ -417,7 +486,7 @@ struct MenuBarPopoverView: View {
                                     in: Capsule()
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
                     }
                 }
             }
@@ -462,8 +531,10 @@ struct MenuBarPopoverView: View {
                                     .font(.system(size: 11, weight: .medium))
                             }
                             .foregroundStyle(copiedEndpoint ? inkPrimary : inkSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
                         .help(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
                         .accessibilityLabel(copiedEndpoint ? l10n.string("common.copied") : l10n.string("connection.copy_endpoint_help"))
                     }
@@ -493,7 +564,7 @@ struct MenuBarPopoverView: View {
                         in: Capsule()
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .none))
             }
 
             // Telemetry
@@ -550,52 +621,6 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    // MARK: - Clean Footer Row
-
-    private var footerSection: some View {
-        HStack(spacing: 8) {
-            Button {
-                openMacSoundSettings()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "speaker.wave.2")
-                        .font(.system(size: 11.5, weight: .medium))
-                    Text(l10n.string("action.open_sound_settings"))
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .foregroundStyle(inkPrimary)
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 4)
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    isDetailsExpanded.toggle()
-                }
-            } label: {
-                Text(l10n.string("action.details"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isDetailsExpanded ? inkPrimary : inkSecondary)
-            }
-            .buttonStyle(.plain)
-
-            Text("·")
-                .font(.system(size: 12))
-                .foregroundStyle(inkTertiary)
-
-            Button {
-                onQuit()
-            } label: {
-                Text(l10n.string("action.quit"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(inkSecondary)
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut("q", modifiers: .command)
-        }
-    }
-
     // MARK: - Helpers
 
     private func openMacSoundSettings() {
@@ -613,6 +638,54 @@ struct MenuBarPopoverView: View {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
+    }
+}
+
+// MARK: - Restrained Native Press & Clipped Hover Button Style
+
+private struct ObsidianPressButtonStyle: ButtonStyle {
+    enum HoverShape {
+        case none
+        case circle
+        case capsule
+    }
+
+    let hoverShape: HoverShape
+
+    func makeBody(configuration: Configuration) -> some View {
+        ObsidianPressButtonBody(configuration: configuration, hoverShape: hoverShape)
+    }
+
+    private struct ObsidianPressButtonBody: View {
+        let configuration: Configuration
+        let hoverShape: HoverShape
+
+        @State private var isHovering = false
+
+        var body: some View {
+            configuration.label
+                .background(hoverBackground)
+                .opacity(configuration.isPressed ? 0.80 : 1.0)
+                .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: isHovering)
+                .onHover { hovering in
+                    isHovering = hovering
+                }
+        }
+
+        @ViewBuilder
+        private var hoverBackground: some View {
+            let tint = isHovering ? Color.white.opacity(0.07) : Color.clear
+            switch hoverShape {
+            case .none:
+                Color.clear
+            case .circle:
+                Circle().fill(tint)
+            case .capsule:
+                Capsule().fill(tint)
+            }
+        }
     }
 }
 
