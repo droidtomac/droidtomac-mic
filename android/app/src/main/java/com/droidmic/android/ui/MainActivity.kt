@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private var suppressEndpointEditCallback = false
     private var pendingConnectAfterPermission = false
     private var liveUpdatesBannerDismissed = false
+    private var isAdvancedExpanded = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -67,6 +68,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        isAdvancedExpanded = savedInstanceState?.getBoolean(STATE_ADVANCED_EXPANDED, false) ?: false
+
         applySystemBarInsets()
 
         endpointPreferences = EndpointPreferences(this)
@@ -75,10 +78,17 @@ class MainActivity : AppCompatActivity() {
         setupDiscoveredList()
         setupManualInputs()
         setupButtons()
+        setAdvancedExpanded(isAdvancedExpanded)
+        updateFirstTimeTipBanner()
         updateLanguageButtonLabel()
         updatePermissionBanner()
         updateLiveUpdatesBanner()
         observeFlows()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_ADVANCED_EXPANDED, isAdvancedExpanded)
     }
 
     override fun onStart() {
@@ -139,12 +149,14 @@ class MainActivity : AppCompatActivity() {
             if (!suppressEndpointEditCallback) {
                 selectedMacLabel = ""
                 persistManualInputs()
+                renderStreamingState(DroidMicStateRepository.state.value)
             }
         }
         binding.editPort.doAfterTextChanged {
             if (!suppressEndpointEditCallback) {
                 selectedMacLabel = ""
                 persistManualInputs()
+                renderStreamingState(DroidMicStateRepository.state.value)
             }
         }
     }
@@ -162,6 +174,13 @@ class MainActivity : AppCompatActivity() {
         binding.buttonDismissLiveUpdateBanner.setOnClickListener {
             liveUpdatesBannerDismissed = true
             updateLiveUpdatesBanner()
+        }
+        binding.buttonDismissTip.setOnClickListener {
+            endpointPreferences.setFirstTimeTipDismissed(true)
+            updateFirstTimeTipBanner()
+        }
+        binding.layoutAdvancedHeader.setOnClickListener {
+            setAdvancedExpanded(!isAdvancedExpanded)
         }
         binding.buttonRefreshDiscovery.setOnClickListener {
             macDiscovery.restart()
@@ -189,6 +208,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setAdvancedExpanded(expanded: Boolean) {
+        isAdvancedExpanded = expanded
+        binding.layoutAdvancedContent.visibility = if (expanded) View.VISIBLE else View.GONE
+        binding.textAdvancedChevron.text = if (expanded) "▾" else "▸"
+    }
+
+    private fun updateFirstTimeTipBanner() {
+        binding.cardFirstTimeTip.visibility =
+            if (endpointPreferences.isFirstTimeTipDismissed()) View.GONE else View.VISIBLE
+    }
+
     private fun observeFlows() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -202,17 +232,31 @@ class MainActivity : AppCompatActivity() {
                         macAdapter.submitList(macs)
                         binding.textDiscoveryEmpty.visibility =
                             if (macs.isEmpty()) View.VISIBLE else View.GONE
+                        binding.recyclerDiscoveredMacs.visibility =
+                            if (macs.isEmpty()) View.GONE else View.VISIBLE
+                        updateDiscoveryStatusVisibility(
+                            scanning = macDiscovery.isDiscovering.value,
+                            hasMacs = macs.isNotEmpty(),
+                        )
                         maybeAutoSelectDiscoveredMac(macs)
+                        renderStreamingState(DroidMicStateRepository.state.value)
                     }
                 }
                 launch {
                     macDiscovery.isDiscovering.collect { scanning ->
-                        binding.textDiscoveryStatus.visibility =
-                            if (scanning) View.VISIBLE else View.GONE
+                        updateDiscoveryStatusVisibility(
+                            scanning = scanning,
+                            hasMacs = macDiscovery.discoveredMacs.value.isNotEmpty(),
+                        )
                     }
                 }
             }
         }
+    }
+
+    private fun updateDiscoveryStatusVisibility(scanning: Boolean, hasMacs: Boolean) {
+        binding.textDiscoveryStatus.visibility =
+            if (scanning && !hasMacs) View.VISIBLE else View.GONE
     }
 
     private fun onMacSelected(mac: DiscoveredMac) {
@@ -223,6 +267,7 @@ class MainActivity : AppCompatActivity() {
         if (DroidMicStateRepository.state.value.connectionState == ConnectionState.ERROR) {
             DroidMicStateRepository.setDisconnected(error = null)
         }
+        renderStreamingState(DroidMicStateRepository.state.value)
     }
 
     private fun maybeAutoSelectDiscoveredMac(macs: List<DiscoveredMac>) {
@@ -278,6 +323,7 @@ class MainActivity : AppCompatActivity() {
             discoveredMacs = macDiscovery.discoveredMacs.value,
         )
         if (resolved == null) {
+            setAdvancedExpanded(true)
             DroidMicStateRepository.setError(StreamingError.InvalidEndpoint)
             return
         }
@@ -296,12 +342,35 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun resolveIdleReadyTargetName(): String? {
+        if (selectedMacLabel.isNotBlank()) return selectedMacLabel
+        val currentHost = binding.editHost.text?.toString()?.trim().orEmpty()
+        val currentPort = binding.editPort.text?.toString()?.trim().orEmpty()
+        val discovered = macDiscovery.discoveredMacs.value
+        val matched = discovered.firstOrNull {
+            it.host.equals(currentHost, ignoreCase = true) &&
+                (currentPort.isEmpty() || it.port.toString() == currentPort)
+        }
+        if (matched != null) return matched.displayName
+        if (currentHost.isNotEmpty() && EndpointValidator.isValid(currentHost, EndpointValidator.parsePort(currentPort))) {
+            return currentHost
+        }
+        return discovered.firstOrNull()?.displayName
+    }
+
     private fun renderStreamingState(snapshot: StreamingSnapshot) {
+        val readyTarget = if (snapshot.connectionState == ConnectionState.DISCONNECTED) {
+            resolveIdleReadyTargetName()
+        } else {
+            null
+        }
+
         val dotColor = when (snapshot.connectionState) {
             ConnectionState.CONNECTED ->
                 if (snapshot.isMuted) R.color.status_muted else R.color.status_connected
             ConnectionState.CONNECTING -> R.color.status_connecting
-            ConnectionState.DISCONNECTED -> R.color.status_disconnected
+            ConnectionState.DISCONNECTED ->
+                if (readyTarget != null) R.color.brand_primary else R.color.status_disconnected
             ConnectionState.ERROR -> R.color.status_error
         }
         binding.statusDot.background = GradientDrawable().apply {
@@ -310,10 +379,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         val statusText = when (snapshot.connectionState) {
-            ConnectionState.DISCONNECTED -> getString(R.string.status_disconnected)
+            ConnectionState.DISCONNECTED -> if (readyTarget != null) {
+                getString(R.string.status_ready_fmt, readyTarget)
+            } else {
+                getString(R.string.status_searching_mac)
+            }
             ConnectionState.CONNECTING -> getString(R.string.status_connecting)
             ConnectionState.CONNECTED -> {
-                val base = getString(R.string.status_connected_fmt, snapshot.displayTarget)
+                val targetName = snapshot.targetLabel.ifBlank { snapshot.displayTarget }
+                val base = getString(R.string.status_connected_fmt, targetName)
                 if (snapshot.isMuted) base + getString(R.string.status_muted_suffix) else base
             }
             ConnectionState.ERROR -> getString(R.string.status_error_prefix)
@@ -324,17 +398,23 @@ class MainActivity : AppCompatActivity() {
         if (error != null) {
             binding.textErrorBanner.visibility = View.VISIBLE
             binding.textErrorBanner.text = StreamingErrorFormatter.format(this, error)
+            if (error == StreamingError.InvalidEndpoint && !isAdvancedExpanded) {
+                setAdvancedExpanded(true)
+            }
         } else {
             binding.textErrorBanner.visibility = View.GONE
         }
 
         val active = snapshot.isStreamingOrConnecting
+        binding.layoutHeroLevelMeter.visibility = if (active) View.VISIBLE else View.GONE
+
         binding.buttonConnectToggle.text =
             getString(if (active) R.string.action_disconnect else R.string.action_connect)
         binding.buttonConnectToggle.setIconResource(
             if (active) R.drawable.ic_stop else R.drawable.ic_mic,
         )
 
+        binding.buttonMuteToggle.visibility = if (active) View.VISIBLE else View.GONE
         binding.buttonMuteToggle.isEnabled = active
         binding.buttonMuteToggle.text =
             getString(if (snapshot.isMuted) R.string.action_unmute else R.string.action_mute)
@@ -468,5 +548,9 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         }
+    }
+
+    companion object {
+        private const val STATE_ADVANCED_EXPANDED = "advanced_expanded"
     }
 }

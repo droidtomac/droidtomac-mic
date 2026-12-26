@@ -1,47 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DroidMic</string>
-    <string name="subtitle">Mac용 Wi-Fi 마이크 (48 kHz PCM16)</string>
+    <string name="subtitle">Mac용 무선 마이크</string>
 
-    <string name="status_disconnected">대기 중</string>
+    <string name="status_searching_mac">같은 Wi-Fi의 Mac을 찾는 중…</string>
+    <string name="status_ready_fmt">%1$s에 연결할 준비가 되었습니다</string>
     <string name="status_connecting">연결 중…</string>
-    <string name="status_connected_fmt">%1$s에 전송 중</string>
+    <string name="status_connected_fmt">%1$s에 연결됨</string>
     <string name="status_muted_suffix"> · 음소거</string>
-    <string name="status_error_prefix">오류</string>
+    <string name="status_error_prefix">연결할 수 없습니다</string>
 
-    <string name="permission_banner_text">Mac으로 오디오를 전송하려면 마이크 권한이 필요합니다.</string>
+    <string name="permission_banner_text">Mac으로 목소리를 전달하려면 마이크 권한이 필요합니다.</string>
     <string name="permission_grant_button">마이크 권한 허용</string>
 
-    <string name="section_discovered_macs">검색된 Mac (mDNS)</string>
-    <string name="discovery_scanning">Wi-Fi에서 _droidmic._udp. 검색 중…</string>
-    <string name="discovery_empty">아직 검색된 Mac 수신기가 없습니다. 같은 Wi-Fi의 Mac에서 DroidMic을 실행하거나 아래에 IP와 포트를 직접 입력하세요.</string>
+    <string name="section_mic_level">마이크 반응</string>
+
+    <string name="section_discovered_macs">연결할 Mac</string>
+    <string name="discovery_scanning">같은 Wi-Fi의 Mac 찾는 중…</string>
+    <string name="discovery_empty">Mac에서 DroidMic 앱을 켜 두면 자동으로 나타납니다.</string>
     <string name="discovery_refresh">새로고침</string>
     <string name="mac_selected_badge">✓ 선택됨</string>
-    <string name="mac_endpoint_fmt">%1$s · %2$d kHz</string>
 
-    <string name="section_manual_endpoint">대상 Mac (수동 입력)</string>
-    <string name="hint_host">Mac IP 주소 (예: 192.168.1.42)</string>
+    <string name="first_time_tip_title">Mac에서 마이크 설정하기</string>
+    <string name="first_time_tip_text">Mac의 시스템 설정 → 사운드 → 입력에서 BlackHole 2ch를 선택하면 휴대폰을 마이크로 쓸 수 있습니다.</string>
+    <string name="first_time_tip_dismiss">확인</string>
+
+    <string name="section_advanced_details">직접 연결 및 상세 정보</string>
+    <string name="hint_host">직접 주소 입력 (예: 192.168.1.42)</string>
     <string name="hint_port">UDP 포트</string>
     <string name="placeholder_port">예: 50000</string>
 
-    <string name="action_connect">연결</string>
+    <string name="action_connect">연결하기</string>
     <string name="action_disconnect">연결 해제</string>
     <string name="action_mute">음소거</string>
     <string name="action_unmute">음소거 해제</string>
 
-    <string name="section_audio_level">입력 레벨 및 전송 상태</string>
-    <string name="label_packets_sent">패킷</string>
+    <string name="label_packets_sent">전송 패킷</string>
     <string name="label_send_errors">오류</string>
-    <string name="label_level_db">레벨</string>
+    <string name="label_level_db">레벨 dB</string>
     <string name="level_db_silence">-∞ dB</string>
     <string name="level_db_fmt">%1$.1f dB</string>
 
-    <string name="notification_channel_name">DroidMic 오디오 전송</string>
-    <string name="notification_channel_desc">Mac으로 오디오를 전송하는 동안 마이크 녹음을 유지합니다</string>
-    <string name="notification_title_streaming">DroidMic · 전송 중</string>
+    <string name="notification_channel_name">DroidMic 실시간 마이크</string>
+    <string name="notification_channel_desc">Mac과 연결된 동안 실시간 마이크 상태를 표시합니다</string>
+    <string name="notification_title_streaming">DroidMic · 연결됨</string>
     <string name="notification_title_muted">DroidMic · 음소거</string>
     <string name="notification_title_connecting">DroidMic · 연결 중</string>
-    <string name="notification_text_target">%1$s(으)로 48 kHz 모노 PCM16 전송 중</string>
+    <string name="notification_text_target">%1$s에 마이크 소리를 보내는 중</string>
     <string name="notification_text_muted">마이크 음소거됨 (%1$s 연결 유지 중)</string>
     <string name="notification_short_live">송신 중</string>
     <string name="notification_short_muted">음소거</string>
@@ -61,21 +66,21 @@
     <string name="language_badge_en">EN</string>
     <string name="language_switcher_cd">앱 언어 변경</string>
 
-    <string name="error_invalid_endpoint">유효한 Mac IP/호스트명과 UDP 포트(1–65535)를 입력하세요.</string>
+    <string name="error_invalid_endpoint">유효한 Mac IP 주소와 포트(1–65535)를 입력하세요.</string>
     <string name="error_mic_permission">연결하기 전에 마이크 권한이 필요합니다.</string>
-    <string name="error_native_library_load">네이티브 오디오 라이브러리를 불러오지 못했습니다.</string>
-    <string name="error_native_library_load_fmt">네이티브 라이브러리 로드 실패: %1$s</string>
-    <string name="error_native_handle_alloc">네이티브 오디오 송신기 초기화에 실패했습니다.</string>
+    <string name="error_native_library_load">오디오 엔진을 불러오지 못했습니다.</string>
+    <string name="error_native_library_load_fmt">오디오 엔진 로드 실패: %1$s</string>
+    <string name="error_native_handle_alloc">오디오 송신기 초기화에 실패했습니다.</string>
     <string name="error_connect_failed_fmt">연결 실패: %1$s</string>
-    <string name="error_native_invalid_handle">유효하지 않은 네이티브 핸들</string>
+    <string name="error_native_invalid_handle">유효하지 않은 오디오 핸들</string>
     <string name="error_native_invalid_arg">유효하지 않은 주소 또는 오디오 설정</string>
-    <string name="error_native_not_connected">송신기가 연결되어 있지 않음</string>
-    <string name="error_native_network">네트워크 오류 (DNS 조회, UDP 바인드 또는 전송 실패)</string>
-    <string name="error_native_internal">네이티브 엔진 내부 오류</string>
-    <string name="error_native_unknown_fmt">네이티브 오류 (%1$d)</string>
+    <string name="error_native_not_connected">Mac에 연결되어 있지 않음</string>
+    <string name="error_native_network">네트워크 오류 — 같은 Wi-Fi에 연결되어 있는지 확인하세요</string>
+    <string name="error_native_internal">오디오 엔진 내부 오류</string>
+    <string name="error_native_unknown_fmt">예기치 않은 오류 (%1$d)</string>
     <string name="error_mic_open_failed">마이크를 열 수 없습니다.</string>
     <string name="error_mic_open_failed_fmt">마이크 열기 실패: %1$s</string>
-    <string name="error_audio_read_fmt">오디오 캡처 읽기 오류 (%1$d)</string>
-    <string name="error_audio_capture_failed">오디오 캡처에 실패했습니다.</string>
-    <string name="error_audio_capture_failed_fmt">오디오 캡처 실패: %1$s</string>
+    <string name="error_audio_read_fmt">마이크 읽기 오류 (%1$d)</string>
+    <string name="error_audio_capture_failed">마이크 녹음이 예기치 않게 중지되었습니다.</string>
+    <string name="error_audio_capture_failed_fmt">마이크 녹음 실패: %1$s</string>
 </resources>

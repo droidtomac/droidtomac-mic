@@ -51,11 +51,7 @@ class DiscoveredMacAdapter(
             val density = context.resources.displayMetrics.density
             val isSelected = mac.endpoint == selectedEndpoint
             binding.textMacName.text = mac.displayName
-            binding.textMacEndpoint.text = context.getString(
-                R.string.mac_endpoint_fmt,
-                mac.endpoint,
-                mac.sampleRate / 1000,
-            )
+            binding.textMacEndpoint.text = mac.endpoint
             binding.textMacSelectedBadge.visibility = if (isSelected) View.VISIBLE else View.GONE
             binding.root.isSelected = isSelected
 

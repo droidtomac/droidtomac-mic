@@ -23,10 +23,20 @@ class EndpointPreferences(context: Context) {
             .apply()
     }
 
+    fun isFirstTimeTipDismissed(): Boolean =
+        prefs.getBoolean(KEY_FIRST_TIME_TIP_DISMISSED, false)
+
+    fun setFirstTimeTipDismissed(dismissed: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_FIRST_TIME_TIP_DISMISSED, dismissed)
+            .apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "droidmic_endpoint_prefs"
         private const val KEY_HOST = "manual_host"
         private const val KEY_PORT = "manual_port"
+        private const val KEY_FIRST_TIME_TIP_DISMISSED = "first_time_tip_dismissed"
         const val DEFAULT_PORT = ""
         private const val LEGACY_DEFAULT_PORT = "48000"
 

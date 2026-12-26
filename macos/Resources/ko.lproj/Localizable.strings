@@ -1,44 +1,69 @@
 /* DroidMic macOS — 한국어 현지화 */
 
 "app.name" = "DroidMic";
-"header.subtitle" = "Wi-Fi 마이크 수신기";
 
-"status.stopped" = "중지됨";
-"status.listening" = "수신 대기 중";
+"status.stopped" = "일시 중지";
+"status.listening" = "연결 대기 중";
 "status.connected" = "연결됨";
+"status.muted" = "음소거";
 "status.error" = "오류";
-"status.blackhole_missing" = "BlackHole 미설치";
-"status.connected_muted" = "연결됨 (음소거)";
-"status.listening_muted" = "수신 대기 중 (음소거)";
+"status.blackhole_missing" = "설정 필요";
 
 "status_bar.accessibility_error" = "DroidMic — 오류";
-"status_bar.accessibility_muted" = "DroidMic — 음소거됨";
+"status_bar.accessibility_muted" = "DroidMic — 음소거";
 "status_bar.accessibility_connected" = "DroidMic — 연결됨";
-"status_bar.accessibility_listening" = "DroidMic — 수신 대기 중";
-"status_bar.accessibility_stopped" = "DroidMic — 중지됨";
+"status_bar.accessibility_listening" = "DroidMic — 연결 대기 중";
+"status_bar.accessibility_stopped" = "DroidMic — 일시 중지";
 "status_bar.tooltip_fmt" = "DroidMic — %@";
 
 "menu.status_fmt" = "상태: %@";
-"menu.local_fmt" = "수신 주소: %@";
+"menu.local_fmt" = "주소: %@";
 "menu.quit_app" = "DroidMic 종료";
 
+"guide.toggle_help" = "시작 가이드 열기/닫기";
+"guide.title" = "3단계 시작 가이드";
+"guide.dismiss" = "닫기";
+"guide.step1" = "휴대폰에서 **DroidMic** 앱을 열고 **연결**을 누르세요";
+"guide.step2" = "아래 **Mac 사운드 설정 열기**를 눌러 **입력**에서 **BlackHole 2ch**를 선택하세요";
+"guide.step3" = "Zoom·받아쓰기·음성 메모 등에서 바로 말씀하세요";
+
 "blackhole.missing.title" = "BlackHole 2ch가 필요합니다";
-"blackhole.missing.description" = "DroidMic은 다른 앱이 마이크로 인식할 수 있도록 BlackHole 2ch로 오디오를 전달하며, 스피커로 자동 전환하지 않습니다.";
+"blackhole.missing.description" = "Mac 앱에서 휴대폰을 마이크로 인식하려면 BlackHole 2ch가 필요합니다. DroidMic은 스피커로 소리를 자동 출력하지 않습니다.";
 "blackhole.download" = "BlackHole 다운로드";
 
 "common.copy" = "복사";
 "common.copied" = "복사됨";
 "common.retry" = "다시 시도";
 
-"connection.connected_device" = "연결된 기기";
-"connection.receiver_status" = "수신 상태";
-"connection.waiting_android" = "Android 기기 연결 대기 중…";
-"connection.not_listening" = "수신 중 아님";
-"connection.local_address" = "수신 주소:";
-"connection.copy_endpoint_help" = "수동 Android 연결용 IP:포트 복사";
+"hero.connected_device_fmt" = "%@ 연결됨";
+"hero.connected_phone" = "휴대폰 연결됨";
+"hero.waiting_subtitle" = "휴대폰에서 연결하면 바로 작동합니다";
+"hero.paused_subtitle" = "일시 중지됨 — 다시 시작을 눌러 연결을 받으세요";
+"hero.muted_subtitle" = "음소거됨 — 소리가 전달되지 않습니다";
 
-"bonjour.ready" = "Bonjour 준비됨";
-"bonjour.advertising" = "검색 알림 중…";
+"audio.mic_level" = "마이크 음량";
+"audio.level_muted" = "음소거";
+"audio.level_waiting" = "대기 중";
+"audio.level_quiet" = "조용함";
+"audio.level_active" = "입력 중";
+"audio.mute" = "음소거";
+"audio.unmute" = "음소거 해제";
+"audio.volume" = "마이크 볼륨";
+"audio.volume_reset" = "초기화";
+
+"action.open_sound_settings" = "Mac 사운드 설정 열기";
+"action.start_listening" = "다시 시작";
+"action.stop_listening" = "일시 중지";
+"action.quit" = "종료";
+
+"advanced.title" = "고급 설정 및 상세 정보";
+
+"connection.direct_address" = "직접 주소 입력";
+"connection.not_listening" = "일시 중지됨";
+"connection.copy_endpoint_help" = "직접 연결용 IP:포트 복사";
+
+"discovery.ready" = "자동 검색 켜짐";
+"discovery.starting" = "자동 검색 준비 중…";
 
 "telemetry.packets" = "패킷";
 "telemetry.packets_lost_fmt" = "손실 %llu";
@@ -49,16 +74,8 @@
 "telemetry.target_ms_fmt" = "목표 %.0f ms";
 "telemetry.sample_rate_khz_fmt" = "%u kHz";
 
-"audio.input_level" = "입력 레벨";
-"audio.level_muted" = "음소거";
-"audio.level_silence" = "-∞ dB";
-"audio.mute" = "음소거";
-"audio.unmute" = "음소거 해제";
-"audio.gain" = "게인";
-"audio.gain_reset" = "초기화";
-
 "output.device_title" = "출력 장치";
-"output.refresh_help" = "CoreAudio 출력 장치 목록 새로고침";
+"output.refresh_help" = "오디오 출력 장치 새로고침";
 "output.blackhole_not_installed" = "BlackHole 2ch (미설치)";
 "output.virtual_mic_fmt" = "%@ (가상 마이크)";
 "output.non_blackhole_warning_fmt" = "BlackHole이 아닌 출력 장치가 선택되었습니다. 가상 마이크 대신 \"%@\"(으)로 재생되어 스피커 하울링이 발생할 수 있습니다.";
@@ -68,19 +85,18 @@
 "language.system" = "시스템";
 "language.korean" = "한국어";
 "language.english" = "English";
+"language.short_system" = "시스템";
+"language.short_korean" = "한";
+"language.short_english" = "EN";
 
-"action.start_listening" = "수신 시작";
-"action.stop_listening" = "수신 중지";
-"action.quit" = "종료";
-
-"error.null_pointer" = "수신 엔진이 초기화되지 않았습니다.";
+"error.null_pointer" = "오디오 수신기가 초기화되지 않았습니다.";
 "error.invalid_argument" = "잘못된 설정 값입니다.";
-"error.already_running" = "이미 수신 대기 중입니다.";
+"error.already_running" = "이미 휴대폰 연결을 기다리는 중입니다.";
 "error.no_blackhole" = "BlackHole 2ch 가상 오디오 드라이버를 찾을 수 없습니다. Mac 마이크로 사용하려면 BlackHole 2ch를 설치하거나 활성화해 주세요.";
 "error.device_not_found" = "선택한 오디오 출력 장치를 더 이상 사용할 수 없습니다.";
-"error.audio_init_failed" = "CoreAudio 출력 스트림을 열 수 없습니다.";
-"error.network_error" = "로컬 UDP 수신 소켓을 열 수 없습니다.";
-"error.internal_error" = "수신 엔진 내부 오류가 발생했습니다.";
+"error.audio_init_failed" = "Mac 오디오 출력 스트림을 열 수 없습니다.";
+"error.network_error" = "로컬 Wi-Fi 수신을 시작할 수 없습니다.";
+"error.internal_error" = "오디오 수신기 내부 오류가 발생했습니다.";
 "error.unknown_fmt" = "예기치 않은 수신 오류가 발생했습니다 (코드 %d).";
-"error.engine_init_failed" = "DroidMic 네이티브 오디오 엔진 초기화에 실패했습니다.";
-"error.engine_unavailable" = "DroidMic 네이티브 엔진을 사용할 수 없습니다.";
+"error.engine_init_failed" = "DroidMic 오디오 엔진 초기화에 실패했습니다.";
+"error.engine_unavailable" = "DroidMic 오디오 엔진을 사용할 수 없습니다.";

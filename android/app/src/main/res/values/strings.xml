@@ -1,25 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DroidMic</string>
-    <string name="subtitle">Wi-Fi Microphone for Mac (48 kHz PCM16)</string>
+    <string name="subtitle">Wireless Mac Microphone</string>
 
-    <string name="status_disconnected">Idle</string>
+    <string name="status_searching_mac">Looking for your Mac on Wi-Fi…</string>
+    <string name="status_ready_fmt">Ready to connect to %1$s</string>
     <string name="status_connecting">Connecting…</string>
-    <string name="status_connected_fmt">Streaming to %1$s</string>
+    <string name="status_connected_fmt">Connected to %1$s</string>
     <string name="status_muted_suffix"> · Muted</string>
-    <string name="status_error_prefix">Error</string>
+    <string name="status_error_prefix">Unable to connect</string>
 
-    <string name="permission_banner_text">Microphone permission is required to stream audio to your Mac.</string>
-    <string name="permission_grant_button">Grant Microphone Access</string>
+    <string name="permission_banner_text">Microphone access is needed to send your voice to your Mac.</string>
+    <string name="permission_grant_button">Allow Microphone</string>
 
-    <string name="section_discovered_macs">Discovered Macs (mDNS)</string>
-    <string name="discovery_scanning">Scanning _droidmic._udp. on Wi-Fi…</string>
-    <string name="discovery_empty">No Mac receivers found yet. Ensure DroidMic is running on your Mac on the same Wi-Fi, or enter IP &amp; port below.</string>
+    <string name="section_mic_level">Mic Level</string>
+
+    <string name="section_discovered_macs">Your Mac</string>
+    <string name="discovery_scanning">Looking for Macs on the same Wi-Fi…</string>
+    <string name="discovery_empty">Open DroidMic on your Mac and it will appear here automatically.</string>
     <string name="discovery_refresh">Refresh</string>
     <string name="mac_selected_badge">✓ Selected</string>
-    <string name="mac_endpoint_fmt">%1$s · %2$d kHz</string>
 
-    <string name="section_manual_endpoint">Target Mac (Manual Fallback)</string>
+    <string name="first_time_tip_title">Mac Setup Tip</string>
+    <string name="first_time_tip_text">On your Mac, open System Settings → Sound → Input and select BlackHole 2ch to use your phone as a microphone.</string>
+    <string name="first_time_tip_dismiss">Got it</string>
+
+    <string name="section_advanced_details">Manual Connect &amp; Details</string>
     <string name="hint_host">Mac IP Address (e.g. 192.168.1.42)</string>
     <string name="hint_port">UDP Port</string>
     <string name="placeholder_port">e.g. 50000</string>
@@ -29,20 +35,19 @@
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>
 
-    <string name="section_audio_level">Input Level &amp; Telemetry</string>
-    <string name="label_packets_sent">Packets</string>
+    <string name="label_packets_sent">Packets Sent</string>
     <string name="label_send_errors">Errors</string>
-    <string name="label_level_db">Level</string>
+    <string name="label_level_db">Level (dB)</string>
     <string name="level_db_silence">-∞ dB</string>
     <string name="level_db_fmt">%1$.1f dB</string>
 
-    <string name="notification_channel_name">DroidMic Audio Streaming</string>
-    <string name="notification_channel_desc">Keeps microphone capture active while streaming audio to Mac</string>
-    <string name="notification_title_streaming">DroidMic · Streaming</string>
+    <string name="notification_channel_name">DroidMic Live Microphone</string>
+    <string name="notification_channel_desc">Shows live microphone status while connected to your Mac</string>
+    <string name="notification_title_streaming">DroidMic · Connected</string>
     <string name="notification_title_muted">DroidMic · Muted</string>
     <string name="notification_title_connecting">DroidMic · Connecting</string>
-    <string name="notification_text_target">Sending 48 kHz mono PCM16 to %1$s</string>
-    <string name="notification_text_muted">Microphone muted (keeping session alive to %1$s)</string>
+    <string name="notification_text_target">Sending microphone audio to %1$s</string>
+    <string name="notification_text_muted">Microphone muted (connected to %1$s)</string>
     <string name="notification_short_live">LIVE</string>
     <string name="notification_short_muted">MUTED</string>
     <string name="notification_short_connecting">SYNC</string>
@@ -61,21 +66,21 @@
     <string name="language_badge_en">EN</string>
     <string name="language_switcher_cd">Change app language</string>
 
-    <string name="error_invalid_endpoint">Enter a valid Mac IP/hostname and UDP port (1–65535).</string>
+    <string name="error_invalid_endpoint">Enter a valid Mac IP address and port (1–65535).</string>
     <string name="error_mic_permission">Microphone permission is required before connecting.</string>
-    <string name="error_native_library_load">Failed to load the native audio library.</string>
-    <string name="error_native_library_load_fmt">Failed to load native library: %1$s</string>
-    <string name="error_native_handle_alloc">Failed to initialize the native audio sender.</string>
-    <string name="error_connect_failed_fmt">Connect failed: %1$s</string>
-    <string name="error_native_invalid_handle">Invalid native handle</string>
-    <string name="error_native_invalid_arg">Invalid endpoint or audio argument</string>
-    <string name="error_native_not_connected">Sender is not connected</string>
-    <string name="error_native_network">Network error (DNS resolve, UDP bind, or send failed)</string>
-    <string name="error_native_internal">Internal native engine error</string>
-    <string name="error_native_unknown_fmt">Native error (%1$d)</string>
-    <string name="error_mic_open_failed">Failed to open the microphone.</string>
-    <string name="error_mic_open_failed_fmt">Failed to open microphone: %1$s</string>
-    <string name="error_audio_read_fmt">Audio capture read error (%1$d)</string>
-    <string name="error_audio_capture_failed">Audio capture failed.</string>
-    <string name="error_audio_capture_failed_fmt">Audio capture failed: %1$s</string>
+    <string name="error_native_library_load">Failed to load the audio engine.</string>
+    <string name="error_native_library_load_fmt">Failed to load the audio engine: %1$s</string>
+    <string name="error_native_handle_alloc">Failed to initialize the audio sender.</string>
+    <string name="error_connect_failed_fmt">Connection failed: %1$s</string>
+    <string name="error_native_invalid_handle">Invalid audio handle</string>
+    <string name="error_native_invalid_arg">Invalid address or audio setting</string>
+    <string name="error_native_not_connected">Not connected to Mac</string>
+    <string name="error_native_network">Network error — check that both devices are on the same Wi-Fi</string>
+    <string name="error_native_internal">Internal audio engine error</string>
+    <string name="error_native_unknown_fmt">Unexpected error (%1$d)</string>
+    <string name="error_mic_open_failed">Could not open the microphone.</string>
+    <string name="error_mic_open_failed_fmt">Could not open microphone: %1$s</string>
+    <string name="error_audio_read_fmt">Microphone read error (%1$d)</string>
+    <string name="error_audio_capture_failed">Microphone capture stopped unexpectedly.</string>
+    <string name="error_audio_capture_failed_fmt">Microphone capture failed: %1$s</string>
 </resources>

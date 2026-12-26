@@ -74,6 +74,17 @@ final class LocalizationManager: ObservableObject {
         }
     }
 
+    func shortDisplayName(for option: AppLanguage) -> String {
+        switch option {
+        case .system:
+            return string("language.short_system")
+        case .korean:
+            return string("language.short_korean")
+        case .english:
+            return string("language.short_english")
+        }
+    }
+
     /// Loads a `.lproj` bundle explicitly for a given language code (used by tests/smoke-test).
     static func bundle(forCode code: String) -> Bundle? {
         guard let path = Bundle.main.path(forResource: code, ofType: "lproj") else {

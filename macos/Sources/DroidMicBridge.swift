@@ -268,14 +268,25 @@ final class DroidMicBridge: ObservableObject {
         return "\(localIPAddress):\(stats.boundPort)"
     }
 
+    /// Clean peer identifier for consumer-facing UI (strips ephemeral UDP source port when present).
+    var connectedPeerDisplay: String {
+        let raw = stats.peerAddr.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return "" }
+        if raw.hasPrefix("["), let endBracket = raw.firstIndex(of: "]") {
+            return String(raw[raw.index(after: raw.startIndex)..<endBracket])
+        }
+        if let lastColon = raw.lastIndex(of: ":"), raw.firstIndex(of: ":") == lastColon {
+            return String(raw[..<lastColon])
+        }
+        return raw
+    }
+
     var statusLabel: String {
         if isBlackHoleMissing {
             return L10n.string("status.blackhole_missing")
         }
         if isRunning && isMuted {
-            return isConnected
-                ? L10n.string("status.connected_muted")
-                : L10n.string("status.listening_muted")
+            return L10n.string("status.muted")
         }
         switch stats.state {
         case .idle:

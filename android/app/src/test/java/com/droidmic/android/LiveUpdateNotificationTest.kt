@@ -1,10 +1,13 @@
 package com.droidmic.android
 
+import android.app.NotificationManager
 import com.droidmic.android.model.ConnectionState
+import com.droidmic.android.service.DroidMicService
 import com.droidmic.android.service.LiveUpdateChipKind
 import com.droidmic.android.service.LiveUpdateNotificationPolicy
 import com.droidmic.android.service.StreamingChronometerTracker
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +16,30 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 class LiveUpdateNotificationTest {
+
+    @Test
+    fun liveStreamingChannelUsesFreshDefaultImportanceChannelAndRetiresLegacyChannel() {
+        assertEquals("droidmic_live_streaming_v2", LiveUpdateNotificationPolicy.LIVE_CHANNEL_ID)
+        assertEquals("droidmic_streaming", LiveUpdateNotificationPolicy.LEGACY_CHANNEL_ID)
+        assertNotEquals(
+            LiveUpdateNotificationPolicy.LIVE_CHANNEL_ID,
+            LiveUpdateNotificationPolicy.LEGACY_CHANNEL_ID,
+        )
+        assertEquals(
+            NotificationManager.IMPORTANCE_DEFAULT,
+            LiveUpdateNotificationPolicy.LIVE_CHANNEL_IMPORTANCE,
+        )
+        assertTrue(
+            "Live Update channel must have >= IMPORTANCE_DEFAULT so Android 16+/Now Bar promotes it",
+            LiveUpdateNotificationPolicy.LIVE_CHANNEL_IMPORTANCE >= NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        assertEquals(LiveUpdateNotificationPolicy.LIVE_CHANNEL_ID, DroidMicService.CHANNEL_ID)
+        assertEquals(LiveUpdateNotificationPolicy.LEGACY_CHANNEL_ID, DroidMicService.LEGACY_CHANNEL_ID)
+        assertEquals(
+            NotificationManager.IMPORTANCE_DEFAULT,
+            DroidMicService.CHANNEL_IMPORTANCE,
+        )
+    }
 
     @Test
     fun selectsShortCriticalTextForStreamingMutedAndConnectingStates() {

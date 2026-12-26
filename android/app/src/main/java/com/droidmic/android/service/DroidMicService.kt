@@ -70,6 +70,14 @@ enum class LiveUpdateChipKind {
 object LiveUpdateNotificationPolicy {
     const val MAX_SHORT_CRITICAL_TEXT_LENGTH = 7
 
+    /**
+     * Fresh channel ID using IMPORTANCE_DEFAULT (silent, no vibration) so Android 16+/17+
+     * and Samsung One UI 8+/9+ promote the ongoing streaming notification to Live Updates / Now Bar.
+     */
+    const val LIVE_CHANNEL_ID = "droidmic_live_streaming_v2"
+    const val LEGACY_CHANNEL_ID = "droidmic_streaming"
+    const val LIVE_CHANNEL_IMPORTANCE = NotificationManager.IMPORTANCE_DEFAULT
+
     fun chipKindFor(
         connectionState: ConnectionState,
         isMuted: Boolean,
@@ -229,7 +237,7 @@ class DroidMicService : Service() {
 
         stoppingFlag.set(false)
         ensureNotificationChannel()
-        val targetDisplay = if (label.isNotBlank()) "$label ($host:$port)" else "$host:$port"
+        val targetDisplay = label.ifBlank { "$host:$port" }
         currentTargetDisplay = targetDisplay
         mutedFlag.set(false)
         chronometerTracker.startNewSession(System.currentTimeMillis())
@@ -452,13 +460,18 @@ class DroidMicService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
+        // Cleanly remove the legacy IMPORTANCE_LOW channel so Live Updates / Now Bar
+        // promotion is never disqualified by low channel importance on Android 16+ / One UI 8+.
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
         val localized = AppLanguageManager.localizedContext(this)
         val channel = NotificationChannel(
             CHANNEL_ID,
             localized.getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
+            CHANNEL_IMPORTANCE,
         ).apply {
             description = localized.getString(R.string.notification_channel_desc)
+            setSound(null, null)
+            enableVibration(false)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -602,7 +615,9 @@ class DroidMicService : Service() {
         const val EXTRA_LABEL = "extra_label"
         const val EXTRA_MUTED = "extra_muted"
 
-        private const val CHANNEL_ID = "droidmic_streaming"
+        const val CHANNEL_ID = LiveUpdateNotificationPolicy.LIVE_CHANNEL_ID
+        const val LEGACY_CHANNEL_ID = LiveUpdateNotificationPolicy.LEGACY_CHANNEL_ID
+        const val CHANNEL_IMPORTANCE = LiveUpdateNotificationPolicy.LIVE_CHANNEL_IMPORTANCE
         private const val NOTIFICATION_ID = 1001
         private const val REQ_OPEN_APP = 101
         private const val REQ_TOGGLE_MUTE = 102
