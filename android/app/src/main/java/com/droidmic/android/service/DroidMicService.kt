@@ -1,0 +1,441 @@
+package com.droidmic.android.service
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.droidmic.android.R
+import com.droidmic.android.audio.AndroidAudioRecordSource
+import com.droidmic.android.audio.ZeroGcAudioCaptureLoop
+import com.droidmic.android.model.ConnectionState
+import com.droidmic.android.model.EndpointValidator
+import com.droidmic.android.nativebridge.ManagedSenderBridge
+import com.droidmic.android.nativebridge.NativeContract
+import com.droidmic.android.nativebridge.SenderBridge
+import com.droidmic.android.ui.MainActivity
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Microphone Foreground Service running the high-priority, zero-GC audio capture loop
+ * and keeping streaming alive under screen lock via a partial WakeLock.
+ */
+class DroidMicService : Service() {
+
+    private val controlExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "DroidMic-Control").apply { isDaemon = true }
+    }
+
+    private val mutedFlag = AtomicBoolean(false)
+    private val sessionLock = Any()
+
+    private var activeSender: SenderBridge? = null
+    private var activeLoop: ZeroGcAudioCaptureLoop? = null
+    private var captureThread: Thread? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private var currentTargetDisplay: String = ""
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureNotificationChannel()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> {
+                val host = intent.getStringExtra(EXTRA_HOST).orEmpty().trim()
+                val port = intent.getIntExtra(EXTRA_PORT, 0)
+                val label = intent.getStringExtra(EXTRA_LABEL).orEmpty().trim()
+                handleStartRequest(host, port, label)
+            }
+            ACTION_TOGGLE_MUTE -> {
+                val nextMuted = !mutedFlag.get()
+                applyMute(nextMuted)
+            }
+            ACTION_SET_MUTE -> {
+                val muted = intent.getBooleanExtra(EXTRA_MUTED, false)
+                applyMute(muted)
+            }
+            ACTION_STOP -> {
+                controlExecutor.execute {
+                    stopStreamingInternal(errorMessage = null)
+                    stopForegroundAndSelf()
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        stopStreamingInternal(errorMessage = null)
+        controlExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun handleStartRequest(host: String, port: Int, label: String) {
+        if (!EndpointValidator.isValid(host, port)) {
+            DroidMicStateRepository.setDisconnected(getString(R.string.error_invalid_endpoint))
+            stopForegroundAndSelf()
+            return
+        }
+        val hasMicPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasMicPermission) {
+            DroidMicStateRepository.setDisconnected(getString(R.string.error_mic_permission))
+            stopForegroundAndSelf()
+            return
+        }
+
+        val targetDisplay = if (label.isNotBlank()) "$label ($host:$port)" else "$host:$port"
+        currentTargetDisplay = targetDisplay
+        mutedFlag.set(false)
+        DroidMicStateRepository.setConnecting(host, port, label, muted = false)
+
+        // Promote to foreground immediately on main thread before background connect starts.
+        val initialNotification = buildNotification(
+            connectionState = ConnectionState.CONNECTING,
+            targetDisplay = targetDisplay,
+            isMuted = false,
+        )
+        startForegroundWithMicType(initialNotification)
+
+        controlExecutor.execute {
+            startStreamingInternal(host, port, label, targetDisplay)
+        }
+    }
+
+    private fun startStreamingInternal(
+        host: String,
+        port: Int,
+        label: String,
+        targetDisplay: String,
+    ) {
+        stopStreamingInternal(errorMessage = null, preserveState = true)
+
+        acquireWakeLock()
+
+        val sender = try {
+            ManagedSenderBridge()
+        } catch (t: Throwable) {
+            releaseWakeLock()
+            DroidMicStateRepository.setDisconnected(
+                "Failed to load native library: ${t.message ?: t.javaClass.simpleName}",
+            )
+            stopForegroundAndSelf()
+            return
+        }
+
+        if (!sender.isOpen) {
+            releaseWakeLock()
+            DroidMicStateRepository.setDisconnected("Failed to allocate native sender handle")
+            stopForegroundAndSelf()
+            return
+        }
+
+        val connectResult = sender.connect(host, port, NativeContract.DEFAULT_SAMPLE_RATE)
+        if (connectResult != 0) {
+            sender.close()
+            releaseWakeLock()
+            DroidMicStateRepository.setDisconnected(
+                "Connect failed: ${NativeContract.describeError(connectResult)}",
+            )
+            stopForegroundAndSelf()
+            return
+        }
+
+        sender.setMuted(mutedFlag.get())
+
+        val audioSource = try {
+            AndroidAudioRecordSource(
+                sampleRate = NativeContract.DEFAULT_SAMPLE_RATE,
+                frameSamples = NativeContract.DEFAULT_FRAME_SAMPLES,
+            )
+        } catch (t: Throwable) {
+            sender.disconnect()
+            sender.close()
+            releaseWakeLock()
+            DroidMicStateRepository.setDisconnected(t.message ?: "Failed to open microphone")
+            stopForegroundAndSelf()
+            return
+        }
+
+        val loop = ZeroGcAudioCaptureLoop(
+            sender = sender,
+            audioSource = audioSource,
+            frameSamples = NativeContract.DEFAULT_FRAME_SAMPLES,
+            onStats = { _, rms, peak, packetsSent, sendErrors ->
+                DroidMicStateRepository.updateTelemetry(
+                    rms = rms,
+                    peak = peak,
+                    packetsSent = packetsSent,
+                    sendErrors = sendErrors,
+                )
+            },
+            onFatalError = { message ->
+                controlExecutor.execute {
+                    stopStreamingInternal(errorMessage = message)
+                    stopForegroundAndSelf()
+                }
+            },
+        )
+
+        val thread = Thread(
+            { loop.runLoop() },
+            "DroidMic-AudioCapture",
+        ).apply {
+            priority = Thread.MAX_PRIORITY
+        }
+
+        synchronized(sessionLock) {
+            activeSender = sender
+            activeLoop = loop
+            captureThread = thread
+        }
+
+        DroidMicStateRepository.setConnected(host, port, label, muted = mutedFlag.get())
+        updateNotification(
+            connectionState = ConnectionState.CONNECTED,
+            targetDisplay = targetDisplay,
+            isMuted = mutedFlag.get(),
+        )
+        thread.start()
+    }
+
+    private fun applyMute(muted: Boolean) {
+        mutedFlag.set(muted)
+        val sender = synchronized(sessionLock) { activeSender }
+        sender?.setMuted(muted)
+        DroidMicStateRepository.setMuted(muted)
+
+        val snapshot = DroidMicStateRepository.state.value
+        if (snapshot.isStreamingOrConnecting) {
+            updateNotification(
+                connectionState = snapshot.connectionState,
+                targetDisplay = currentTargetDisplay.ifBlank { snapshot.displayTarget },
+                isMuted = muted,
+            )
+        }
+    }
+
+    private fun stopStreamingInternal(
+        errorMessage: String?,
+        preserveState: Boolean = false,
+    ) {
+        val loopToStop: ZeroGcAudioCaptureLoop?
+        val threadToJoin: Thread?
+        val senderToClose: SenderBridge?
+
+        synchronized(sessionLock) {
+            loopToStop = activeLoop
+            threadToJoin = captureThread
+            senderToClose = activeSender
+            activeLoop = null
+            captureThread = null
+            activeSender = null
+        }
+
+        // 1. Signal capture loop to exit and wait for audio thread before nativeDestroy.
+        loopToStop?.stop()
+        if (threadToJoin != null && threadToJoin !== Thread.currentThread()) {
+            try {
+                threadToJoin.join(2_000L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+
+        // 2. Gracefully send Disconnect packets and free native memory.
+        runCatching { senderToClose?.disconnect() }
+        runCatching { senderToClose?.close() }
+
+        // 3. Always release partial wake lock.
+        releaseWakeLock()
+        mutedFlag.set(false)
+
+        if (!preserveState) {
+            DroidMicStateRepository.setDisconnected(errorMessage)
+        }
+    }
+
+    private fun stopForegroundAndSelf() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun startForegroundWithMicType(notification: Notification) {
+        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
+    }
+
+    private fun acquireWakeLock() {
+        synchronized(sessionLock) {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "DroidMic:AudioStreaming",
+                ).apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire()
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        synchronized(sessionLock) {
+            runCatching {
+                if (wakeLock?.isHeld == true) {
+                    wakeLock?.release()
+                }
+            }
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val existing = manager.getNotificationChannel(CHANNEL_ID)
+        if (existing != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.notification_channel_desc)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun updateNotification(
+        connectionState: ConnectionState,
+        targetDisplay: String,
+        isMuted: Boolean,
+    ) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(
+            NOTIFICATION_ID,
+            buildNotification(connectionState, targetDisplay, isMuted),
+        )
+    }
+
+    private fun buildNotification(
+        connectionState: ConnectionState,
+        targetDisplay: String,
+        isMuted: Boolean,
+    ): Notification {
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            REQ_OPEN_APP,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val muteIntent = PendingIntent.getService(
+            this,
+            REQ_TOGGLE_MUTE,
+            Intent(this, DroidMicService::class.java).setAction(ACTION_TOGGLE_MUTE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val stopIntent = PendingIntent.getService(
+            this,
+            REQ_STOP,
+            Intent(this, DroidMicService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val title = when {
+            connectionState == ConnectionState.CONNECTING -> getString(R.string.notification_title_connecting)
+            isMuted -> getString(R.string.notification_title_muted)
+            else -> getString(R.string.notification_title_streaming)
+        }
+        val text = if (isMuted) {
+            getString(R.string.notification_text_muted, targetDisplay)
+        } else {
+            getString(R.string.notification_text_target, targetDisplay)
+        }
+        val muteLabel = if (isMuted) getString(R.string.action_unmute) else getString(R.string.action_mute)
+        val muteIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openAppIntent)
+            .addAction(muteIcon, muteLabel, muteIntent)
+            .addAction(R.drawable.ic_stop, getString(R.string.action_disconnect), stopIntent)
+            .build()
+    }
+
+    companion object {
+        const val ACTION_START = "com.droidmic.android.action.START"
+        const val ACTION_TOGGLE_MUTE = "com.droidmic.android.action.TOGGLE_MUTE"
+        const val ACTION_SET_MUTE = "com.droidmic.android.action.SET_MUTE"
+        const val ACTION_STOP = "com.droidmic.android.action.STOP"
+
+        const val EXTRA_HOST = "extra_host"
+        const val EXTRA_PORT = "extra_port"
+        const val EXTRA_LABEL = "extra_label"
+        const val EXTRA_MUTED = "extra_muted"
+
+        private const val CHANNEL_ID = "droidmic_streaming"
+        private const val NOTIFICATION_ID = 1001
+        private const val REQ_OPEN_APP = 101
+        private const val REQ_TOGGLE_MUTE = 102
+        private const val REQ_STOP = 103
+
+        fun startStreaming(context: Context, host: String, port: Int, label: String) {
+            val intent = Intent(context, DroidMicService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_HOST, host)
+                putExtra(EXTRA_PORT, port)
+                putExtra(EXTRA_LABEL, label)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun toggleMute(context: Context) {
+            val intent = Intent(context, DroidMicService::class.java).apply {
+                action = ACTION_TOGGLE_MUTE
+            }
+            context.startService(intent)
+        }
+
+        fun stopStreaming(context: Context) {
+            val intent = Intent(context, DroidMicService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.startService(intent)
+        }
+    }
+}
