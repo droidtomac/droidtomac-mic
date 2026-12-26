@@ -70,6 +70,28 @@ class LocalizationStringsParityTest {
     }
 
     @Test
+    fun allStringResourcesAreReferencedInMainSources() {
+        val enStrings = parseStringsXml(File(resDir, "values/strings.xml"))
+        val mainDir = resDir.parentFile ?: error("Missing main directory for ${resDir.path}")
+        val sourceCorpus = mainDir
+            .walkTopDown()
+            .filter { file ->
+                file.isFile &&
+                    (file.extension == "kt" || file.extension == "xml") &&
+                    file.name != "strings.xml"
+            }
+            .joinToString("\n") { it.readText() }
+
+        val unusedKeys = enStrings.keys.filter { key ->
+            !sourceCorpus.contains("R.string.$key") && !sourceCorpus.contains("@string/$key")
+        }
+        assertTrue(
+            "Unused string keys found in values/strings.xml: $unusedKeys",
+            unusedKeys.isEmpty(),
+        )
+    }
+
+    @Test
     fun localesConfigDeclaresEnglishAndKorean() {
         val localesFile = File(resDir, "xml/locales_config.xml")
         assertTrue("Missing locales_config.xml at ${localesFile.path}", localesFile.isFile)
