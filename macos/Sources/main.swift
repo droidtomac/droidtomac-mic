@@ -71,6 +71,18 @@ private func runSmokeTest() -> Int32 {
         return 7
     }
 
+    // 5. Verify bundled en & ko localizations load cleanly when run inside DroidMic.app
+    if let enBundle = LocalizationManager.bundle(forCode: "en"),
+       let koBundle = LocalizationManager.bundle(forCode: "ko") {
+        let enTitle = enBundle.localizedString(forKey: "action.start_listening", value: "", table: nil)
+        let koTitle = koBundle.localizedString(forKey: "action.start_listening", value: "", table: nil)
+        guard enTitle == "Start Listening", koTitle == "수신 시작" else {
+            fputs("[DroidMic smoke-test] FAIL: Localization lookup mismatch (en='\(enTitle)', ko='\(koTitle)')\n", stderr)
+            return 8
+        }
+        print("[DroidMic smoke-test] Localizations verified: en='\(enTitle)', ko='\(koTitle)'")
+    }
+
     print("[DroidMic smoke-test] PASS")
     return 0
 }

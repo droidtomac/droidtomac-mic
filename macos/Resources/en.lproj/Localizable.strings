@@ -1,0 +1,86 @@
+/* DroidMic macOS — English Localization */
+
+"app.name" = "DroidMic";
+"header.subtitle" = "Wi-Fi Microphone Receiver";
+
+"status.stopped" = "Stopped";
+"status.listening" = "Listening";
+"status.connected" = "Connected";
+"status.error" = "Error";
+"status.blackhole_missing" = "BlackHole Missing";
+"status.connected_muted" = "Connected (Muted)";
+"status.listening_muted" = "Listening (Muted)";
+
+"status_bar.accessibility_error" = "DroidMic — Error";
+"status_bar.accessibility_muted" = "DroidMic — Muted";
+"status_bar.accessibility_connected" = "DroidMic — Connected";
+"status_bar.accessibility_listening" = "DroidMic — Listening";
+"status_bar.accessibility_stopped" = "DroidMic — Stopped";
+"status_bar.tooltip_fmt" = "DroidMic — %@";
+
+"menu.status_fmt" = "Status: %@";
+"menu.local_fmt" = "Local: %@";
+"menu.quit_app" = "Quit DroidMic";
+
+"blackhole.missing.title" = "BlackHole 2ch Required";
+"blackhole.missing.description" = "DroidMic routes audio to BlackHole 2ch so apps see it as a microphone, and never auto-falls back to speakers.";
+"blackhole.download" = "Download BlackHole";
+
+"common.copy" = "Copy";
+"common.copied" = "Copied";
+"common.retry" = "Retry";
+
+"connection.connected_device" = "Connected Device";
+"connection.receiver_status" = "Receiver Status";
+"connection.waiting_android" = "Waiting for Android device…";
+"connection.not_listening" = "Not listening";
+"connection.local_address" = "Local:";
+"connection.copy_endpoint_help" = "Copy IP:Port for manual Android connection";
+
+"bonjour.ready" = "Bonjour Ready";
+"bonjour.advertising" = "Advertising…";
+
+"telemetry.packets" = "Packets";
+"telemetry.packets_lost_fmt" = "%llu lost";
+"telemetry.jitter" = "Jitter";
+"telemetry.drift_ppm_fmt" = "%d ppm";
+"telemetry.steady" = "steady";
+"telemetry.buffer" = "Buffer";
+"telemetry.target_ms_fmt" = "tgt %.0f ms";
+"telemetry.sample_rate_khz_fmt" = "%u kHz";
+
+"audio.input_level" = "Input Level";
+"audio.level_muted" = "MUTED";
+"audio.level_silence" = "-∞ dB";
+"audio.mute" = "Mute";
+"audio.unmute" = "Unmute";
+"audio.gain" = "Gain";
+"audio.gain_reset" = "Reset";
+
+"output.device_title" = "Output Device";
+"output.refresh_help" = "Refresh CoreAudio output devices";
+"output.blackhole_not_installed" = "BlackHole 2ch (Not Installed)";
+"output.virtual_mic_fmt" = "%@ (Virtual Mic)";
+"output.non_blackhole_warning_fmt" = "Non-BlackHole output selected. Audio will play to \"%@\" instead of a virtual microphone and may cause speaker feedback.";
+"output.switch_to_fmt" = "Switch to %@";
+
+"language.title" = "Language";
+"language.system" = "System";
+"language.korean" = "한국어";
+"language.english" = "English";
+
+"action.start_listening" = "Start Listening";
+"action.stop_listening" = "Stop Listening";
+"action.quit" = "Quit";
+
+"error.null_pointer" = "Receiver engine is not initialized.";
+"error.invalid_argument" = "Invalid configuration parameter.";
+"error.already_running" = "Receiver is already listening.";
+"error.no_blackhole" = "BlackHole 2ch virtual audio driver was not found. Install or enable BlackHole 2ch to route DroidMic as a Mac microphone.";
+"error.device_not_found" = "Selected audio output device is no longer available.";
+"error.audio_init_failed" = "Could not open the CoreAudio output stream.";
+"error.network_error" = "Could not bind the local UDP listener socket.";
+"error.internal_error" = "An internal receiver engine error occurred.";
+"error.unknown_fmt" = "Unexpected receiver error (code %d).";
+"error.engine_init_failed" = "Failed to initialize DroidMic native audio engine.";
+"error.engine_unavailable" = "DroidMic native engine is unavailable.";

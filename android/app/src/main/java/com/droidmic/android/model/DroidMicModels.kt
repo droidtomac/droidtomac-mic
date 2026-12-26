@@ -13,6 +13,17 @@ enum class ConnectionState {
     ERROR,
 }
 
+sealed class StreamingError {
+    data object InvalidEndpoint : StreamingError()
+    data object MicPermissionRequired : StreamingError()
+    data class NativeLibraryLoadFailed(val detail: String?) : StreamingError()
+    data object NativeHandleAllocFailed : StreamingError()
+    data class ConnectFailed(val nativeErrorCode: Int) : StreamingError()
+    data class MicrophoneInitFailed(val detail: String?) : StreamingError()
+    data class AudioCaptureReadError(val errorCode: Int) : StreamingError()
+    data class AudioCaptureFailed(val detail: String?) : StreamingError()
+}
+
 data class DiscoveredMac(
     val serviceName: String,
     val displayName: String,
@@ -87,7 +98,7 @@ data class StreamingSnapshot(
     val peak: Float = 0f,
     val packetsSent: Long = 0L,
     val sendErrors: Long = 0L,
-    val errorMessage: String? = null,
+    val error: StreamingError? = null,
 ) {
     val isStreamingOrConnecting: Boolean
         get() = connectionState == ConnectionState.CONNECTED ||

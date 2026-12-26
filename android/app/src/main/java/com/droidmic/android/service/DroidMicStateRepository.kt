@@ -1,6 +1,7 @@
 package com.droidmic.android.service
 
 import com.droidmic.android.model.ConnectionState
+import com.droidmic.android.model.StreamingError
 import com.droidmic.android.model.StreamingSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +27,7 @@ object DroidMicStateRepository {
             peak = 0f,
             packetsSent = 0L,
             sendErrors = 0L,
-            errorMessage = null,
+            error = null,
         )
     }
 
@@ -38,7 +39,7 @@ object DroidMicStateRepository {
                 targetPort = port,
                 targetLabel = label,
                 isMuted = muted,
-                errorMessage = null,
+                error = null,
             )
         }
     }
@@ -73,21 +74,21 @@ object DroidMicStateRepository {
         }
     }
 
-    fun setError(message: String) {
+    fun setError(error: StreamingError) {
         _state.update { current ->
             current.copy(
                 connectionState = ConnectionState.ERROR,
                 rms = 0f,
                 peak = 0f,
-                errorMessage = message,
+                error = error,
             )
         }
     }
 
-    fun setDisconnected(errorMessage: String? = null) {
+    fun setDisconnected(error: StreamingError? = null) {
         _state.update { current ->
             StreamingSnapshot(
-                connectionState = if (errorMessage != null) ConnectionState.ERROR else ConnectionState.DISCONNECTED,
+                connectionState = if (error != null) ConnectionState.ERROR else ConnectionState.DISCONNECTED,
                 targetHost = current.targetHost,
                 targetPort = current.targetPort,
                 targetLabel = current.targetLabel,
@@ -96,7 +97,7 @@ object DroidMicStateRepository {
                 peak = 0f,
                 packetsSent = 0L,
                 sendErrors = 0L,
-                errorMessage = errorMessage,
+                error = error,
             )
         }
     }

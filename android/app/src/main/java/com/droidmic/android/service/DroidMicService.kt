@@ -21,9 +21,11 @@ import com.droidmic.android.audio.AndroidAudioRecordSource
 import com.droidmic.android.audio.ZeroGcAudioCaptureLoop
 import com.droidmic.android.model.ConnectionState
 import com.droidmic.android.model.EndpointValidator
+import com.droidmic.android.model.StreamingError
 import com.droidmic.android.nativebridge.ManagedSenderBridge
 import com.droidmic.android.nativebridge.NativeContract
 import com.droidmic.android.nativebridge.SenderBridge
+import com.droidmic.android.prefs.AppLanguageManager
 import com.droidmic.android.ui.MainActivity
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -71,9 +73,20 @@ class DroidMicService : Service() {
                 val muted = intent.getBooleanExtra(EXTRA_MUTED, false)
                 applyMute(muted)
             }
+            ACTION_REFRESH_LOCALE -> {
+                ensureNotificationChannel()
+                val snapshot = DroidMicStateRepository.state.value
+                if (snapshot.isStreamingOrConnecting) {
+                    updateNotification(
+                        connectionState = snapshot.connectionState,
+                        targetDisplay = currentTargetDisplay.ifBlank { snapshot.displayTarget },
+                        isMuted = mutedFlag.get(),
+                    )
+                }
+            }
             ACTION_STOP -> {
                 controlExecutor.execute {
-                    stopStreamingInternal(errorMessage = null)
+                    stopStreamingInternal(error = null)
                     stopForegroundAndSelf()
                 }
             }
@@ -82,14 +95,14 @@ class DroidMicService : Service() {
     }
 
     override fun onDestroy() {
-        stopStreamingInternal(errorMessage = null)
+        stopStreamingInternal(error = null)
         controlExecutor.shutdownNow()
         super.onDestroy()
     }
 
     private fun handleStartRequest(host: String, port: Int, label: String) {
         if (!EndpointValidator.isValid(host, port)) {
-            DroidMicStateRepository.setDisconnected(getString(R.string.error_invalid_endpoint))
+            DroidMicStateRepository.setDisconnected(StreamingError.InvalidEndpoint)
             stopForegroundAndSelf()
             return
         }
@@ -98,11 +111,12 @@ class DroidMicService : Service() {
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasMicPermission) {
-            DroidMicStateRepository.setDisconnected(getString(R.string.error_mic_permission))
+            DroidMicStateRepository.setDisconnected(StreamingError.MicPermissionRequired)
             stopForegroundAndSelf()
             return
         }
 
+        ensureNotificationChannel()
         val targetDisplay = if (label.isNotBlank()) "$label ($host:$port)" else "$host:$port"
         currentTargetDisplay = targetDisplay
         mutedFlag.set(false)
@@ -127,7 +141,7 @@ class DroidMicService : Service() {
         label: String,
         targetDisplay: String,
     ) {
-        stopStreamingInternal(errorMessage = null, preserveState = true)
+        stopStreamingInternal(error = null, preserveState = true)
 
         acquireWakeLock()
 
@@ -136,7 +150,7 @@ class DroidMicService : Service() {
         } catch (t: Throwable) {
             releaseWakeLock()
             DroidMicStateRepository.setDisconnected(
-                "Failed to load native library: ${t.message ?: t.javaClass.simpleName}",
+                StreamingError.NativeLibraryLoadFailed(t.message ?: t.javaClass.simpleName),
             )
             stopForegroundAndSelf()
             return
@@ -144,7 +158,7 @@ class DroidMicService : Service() {
 
         if (!sender.isOpen) {
             releaseWakeLock()
-            DroidMicStateRepository.setDisconnected("Failed to allocate native sender handle")
+            DroidMicStateRepository.setDisconnected(StreamingError.NativeHandleAllocFailed)
             stopForegroundAndSelf()
             return
         }
@@ -154,7 +168,7 @@ class DroidMicService : Service() {
             sender.close()
             releaseWakeLock()
             DroidMicStateRepository.setDisconnected(
-                "Connect failed: ${NativeContract.describeError(connectResult)}",
+                StreamingError.ConnectFailed(connectResult),
             )
             stopForegroundAndSelf()
             return
@@ -171,7 +185,9 @@ class DroidMicService : Service() {
             sender.disconnect()
             sender.close()
             releaseWakeLock()
-            DroidMicStateRepository.setDisconnected(t.message ?: "Failed to open microphone")
+            DroidMicStateRepository.setDisconnected(
+                StreamingError.MicrophoneInitFailed(t.message),
+            )
             stopForegroundAndSelf()
             return
         }
@@ -188,9 +204,9 @@ class DroidMicService : Service() {
                     sendErrors = sendErrors,
                 )
             },
-            onFatalError = { message ->
+            onFatalError = { error ->
                 controlExecutor.execute {
-                    stopStreamingInternal(errorMessage = message)
+                    stopStreamingInternal(error = error)
                     stopForegroundAndSelf()
                 }
             },
@@ -235,7 +251,7 @@ class DroidMicService : Service() {
     }
 
     private fun stopStreamingInternal(
-        errorMessage: String?,
+        error: StreamingError?,
         preserveState: Boolean = false,
     ) {
         val loopToStop: ZeroGcAudioCaptureLoop?
@@ -270,7 +286,7 @@ class DroidMicService : Service() {
         mutedFlag.set(false)
 
         if (!preserveState) {
-            DroidMicStateRepository.setDisconnected(errorMessage)
+            DroidMicStateRepository.setDisconnected(error)
         }
     }
 
@@ -317,14 +333,13 @@ class DroidMicService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val existing = manager.getNotificationChannel(CHANNEL_ID)
-        if (existing != null) return
+        val localized = AppLanguageManager.localizedContext(this)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.notification_channel_name),
+            localized.getString(R.string.notification_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = getString(R.string.notification_channel_desc)
+            description = localized.getString(R.string.notification_channel_desc)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -347,6 +362,7 @@ class DroidMicService : Service() {
         targetDisplay: String,
         isMuted: Boolean,
     ): Notification {
+        val localized = AppLanguageManager.localizedContext(this)
         val openAppIntent = PendingIntent.getActivity(
             this,
             REQ_OPEN_APP,
@@ -371,16 +387,21 @@ class DroidMicService : Service() {
         )
 
         val title = when {
-            connectionState == ConnectionState.CONNECTING -> getString(R.string.notification_title_connecting)
-            isMuted -> getString(R.string.notification_title_muted)
-            else -> getString(R.string.notification_title_streaming)
+            connectionState == ConnectionState.CONNECTING ->
+                localized.getString(R.string.notification_title_connecting)
+            isMuted -> localized.getString(R.string.notification_title_muted)
+            else -> localized.getString(R.string.notification_title_streaming)
         }
         val text = if (isMuted) {
-            getString(R.string.notification_text_muted, targetDisplay)
+            localized.getString(R.string.notification_text_muted, targetDisplay)
         } else {
-            getString(R.string.notification_text_target, targetDisplay)
+            localized.getString(R.string.notification_text_target, targetDisplay)
         }
-        val muteLabel = if (isMuted) getString(R.string.action_unmute) else getString(R.string.action_mute)
+        val muteLabel = if (isMuted) {
+            localized.getString(R.string.action_unmute)
+        } else {
+            localized.getString(R.string.action_mute)
+        }
         val muteIcon = if (isMuted) R.drawable.ic_mic else R.drawable.ic_mic_off
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -393,7 +414,7 @@ class DroidMicService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openAppIntent)
             .addAction(muteIcon, muteLabel, muteIntent)
-            .addAction(R.drawable.ic_stop, getString(R.string.action_disconnect), stopIntent)
+            .addAction(R.drawable.ic_stop, localized.getString(R.string.action_disconnect), stopIntent)
             .build()
     }
 
@@ -401,6 +422,7 @@ class DroidMicService : Service() {
         const val ACTION_START = "com.droidmic.android.action.START"
         const val ACTION_TOGGLE_MUTE = "com.droidmic.android.action.TOGGLE_MUTE"
         const val ACTION_SET_MUTE = "com.droidmic.android.action.SET_MUTE"
+        const val ACTION_REFRESH_LOCALE = "com.droidmic.android.action.REFRESH_LOCALE"
         const val ACTION_STOP = "com.droidmic.android.action.STOP"
 
         const val EXTRA_HOST = "extra_host"
@@ -429,6 +451,13 @@ class DroidMicService : Service() {
                 action = ACTION_TOGGLE_MUTE
             }
             context.startService(intent)
+        }
+
+        fun refreshNotificationLocale(context: Context) {
+            val intent = Intent(context, DroidMicService::class.java).apply {
+                action = ACTION_REFRESH_LOCALE
+            }
+            runCatching { context.startService(intent) }
         }
 
         fun stopStreaming(context: Context) {

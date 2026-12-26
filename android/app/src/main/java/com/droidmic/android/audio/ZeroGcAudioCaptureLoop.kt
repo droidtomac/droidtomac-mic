@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
+import com.droidmic.android.model.StreamingError
 import com.droidmic.android.nativebridge.NativeContract
 import com.droidmic.android.nativebridge.SenderBridge
 import java.io.Closeable
@@ -125,7 +126,7 @@ class ZeroGcAudioCaptureLoop(
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
     },
     private val onStats: TelemetryListener? = null,
-    private val onFatalError: ((String) -> Unit)? = null,
+    private val onFatalError: ((StreamingError) -> Unit)? = null,
 ) {
     private val running = AtomicBoolean(false)
 
@@ -179,7 +180,7 @@ class ZeroGcAudioCaptureLoop(
                         lastPacketOrHeartbeatMs = nowMs
                     }
                     if (consecutiveErrors >= MAX_CONSECUTIVE_READ_ERRORS) {
-                        onFatalError?.invoke("Audio capture read error ($readCount)")
+                        onFatalError?.invoke(StreamingError.AudioCaptureReadError(readCount))
                         break
                     }
                 }
@@ -199,7 +200,7 @@ class ZeroGcAudioCaptureLoop(
             }
         } catch (t: Throwable) {
             if (running.get()) {
-                onFatalError?.invoke(t.message ?: "Audio capture failed")
+                onFatalError?.invoke(StreamingError.AudioCaptureFailed(t.message))
             }
         } finally {
             running.set(false)
