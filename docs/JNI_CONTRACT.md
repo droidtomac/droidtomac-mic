@@ -81,17 +81,27 @@ object DroidToMacNative {
      * Frame mono PCM16 samples into 10 ms UDP packets (480 samples @ 48 kHz) and transmit.
      * Uses pre-allocated internal scratch & framing buffers (zero heap allocations per call).
      * Blocked (returns ERR_NOT_CONNECTED = -3) until pairing is APPROVED.
+     * Opportunistically drains incoming control packets (~100 ms cadence) to catch graceful
+     * Mac Disconnect or mid-stream revocation with < 200 ms latency. While Reconnecting,
+     * audio transmission pauses (returns 0) until peer ACKs or PairApproved resumes.
      *
      * @param pcm caller-reused ShortArray containing mono PCM16LE samples
      * @param sampleCount number of valid samples in pcm (0 <= sampleCount <= pcm.size)
-     * @return number of UDP audio packets transmitted (>= 0), or negative error code
+     * @return number of UDP audio packets transmitted (>= 0), ERR_REVOKED (-6),
+     *         ERR_PEER_DISCONNECTED (-7), or negative error code
      */
     external fun nativeSendPcm16(handle: Long, pcm: ShortArray, sampleCount: Int): Int
 
     /**
-     * Transmit a Heartbeat control packet and non-blockingly check for mid-stream
-     * PairRejected(revoked) packets from the Mac.
-     * @return 0 on success, ERR_REVOKED (-6) if Mac revoked trust, or negative error code.
+     * Transmit a Heartbeat control packet, non-blockingly drain incoming control packets
+     * (ControlAck, Disconnect, PairApproved, PairRejected), and evaluate peer liveness.
+     *
+     * While silent >= 4.0 s, transitions to Reconnecting (also probing with trusted PairRequest
+     * every 1 s for seamless auto-recovery). At >= 20.0 s silence (or on explicit Mac Disconnect),
+     * closes the session and returns ERR_PEER_DISCONNECTED (-7).
+     *
+     * @return HEARTBEAT_STATUS_CONNECTED (0), HEARTBEAT_STATUS_RECONNECTING (1),
+     *         ERR_REVOKED (-6), ERR_PEER_DISCONNECTED (-7), or negative error code.
      */
     external fun nativeSendHeartbeat(handle: Long): Int
 
@@ -121,7 +131,17 @@ object DroidToMacNative {
 | `5`  | `REJECTED_TOO_MANY_ATTEMPTS`| unchanged           | Exhausted all 5 PIN entry attempts |
 | `6`  | `TIMED_OUT`                 | unchanged           | Pairing request (30 s) or Mac 4-digit PIN (60 s) timed out |
 | `7`  | `REVOKED`                   | unchanged           | Mac owner revoked trust for this device (stream stopped) |
+| `8`  | `PEER_DISCONNECTED`         | unchanged           | Mac disconnected cleanly or stopped responding to heartbeats (stream stopped) |
 | `< 0`| Error code                  | unchanged           | See Section 3 |
+
+## 2b. `nativeSendHeartbeat` Status Codes
+
+| Code | Name                        | Meaning |
+|------|-----------------------------|---------|
+| `0`  | `HEARTBEAT_STATUS_CONNECTED`| Peer is responsive (`ControlAck` received within 4.0 s) |
+| `1`  | `HEARTBEAT_STATUS_RECONNECTING` | No `ControlAck` for >= 4.0 s; audio paused while probing Mac for recovery |
+| `-6` | `ERR_REVOKED`               | Mac revoked trust mid-stream (stream stopped) |
+| `-7` | `ERR_PEER_DISCONNECTED`     | Mac sent graceful `Disconnect` or remained unreachable for >= 20.0 s (stream stopped) |
 
 ## 3. Error Codes
 
@@ -133,7 +153,8 @@ object DroidToMacNative {
 | `-3` | `ERR_NOT_CONNECTED`  | Streaming/polling called before `nativeStartPairing` or prior to `APPROVED` |
 | `-4` | `ERR_NETWORK`        | DNS resolution, UDP bind/connect, or non-blocking send error |
 | `-5` | `ERR_INTERNAL`       | Unexpected JNI failure or internal error |
-| `-6` | `ERR_REVOKED`        | Mac revoked trust mid-stream (detected during `nativeSendHeartbeat`) |
+| `-6` | `ERR_REVOKED`        | Mac revoked trust mid-stream (detected during `nativeSendHeartbeat` / `nativeSendPcm16`) |
+| `-7` | `ERR_PEER_DISCONNECTED` | Mac disconnected cleanly (`Disconnect` packet) or timed out (>= 20.0 s without `ControlAck`) |
 
 ## 4. Threading & Zero-GC Guidelines
 

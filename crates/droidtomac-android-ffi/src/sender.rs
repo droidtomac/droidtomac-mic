@@ -27,6 +27,11 @@ pub const ERR_NOT_CONNECTED: i32 = -3;
 pub const ERR_NETWORK: i32 = -4;
 pub const ERR_INTERNAL: i32 = -5;
 pub const ERR_REVOKED: i32 = -6;
+pub const ERR_PEER_DISCONNECTED: i32 = -7;
+
+/// Heartbeat liveness status codes returned by `nativeSendHeartbeat`.
+pub const HEARTBEAT_STATUS_CONNECTED: i32 = 0;
+pub const HEARTBEAT_STATUS_RECONNECTING: i32 = 1;
 
 /// Pairing poll status codes returned by `nativePollPairing`.
 pub const PAIR_STATUS_WAITING: i32 = 0;
@@ -37,6 +42,19 @@ pub const PAIR_STATUS_REJECTED_CANCELLED: i32 = 4;
 pub const PAIR_STATUS_REJECTED_TOO_MANY_ATTEMPTS: i32 = 5;
 pub const PAIR_STATUS_TIMED_OUT: i32 = 6;
 pub const PAIR_STATUS_REVOKED: i32 = 7;
+pub const PAIR_STATUS_PEER_DISCONNECTED: i32 = 8;
+
+/// Default peer ACK silence duration before transitioning into `Reconnecting`.
+pub const DEFAULT_PEER_RECONNECT_THRESHOLD: Duration = Duration::from_secs(4);
+
+/// Default total peer ACK silence duration before cleanly stopping with `PeerDisconnected`.
+pub const DEFAULT_PEER_DISCONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Interval between trusted `PairRequest` probes while in `Reconnecting` state.
+const RECONNECT_PAIR_REQUEST_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Minimum interval between opportunistic control-packet drains inside `send_pcm16`.
+const CONTROL_DRAIN_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Retransmission interval for `PairRequest` while awaiting Mac response.
 const PAIR_REQUEST_RETX_INTERVAL: Duration = Duration::from_millis(600);
@@ -68,6 +86,9 @@ pub enum SenderError {
 
     #[error("device trust was revoked by Mac")]
     Revoked,
+
+    #[error("Mac receiver disconnected or stopped responding")]
+    PeerDisconnected,
 }
 
 impl SenderError {
@@ -77,6 +98,25 @@ impl SenderError {
             Self::NotConnected => ERR_NOT_CONNECTED,
             Self::Network(_) => ERR_NETWORK,
             Self::Revoked => ERR_REVOKED,
+            Self::PeerDisconnected => ERR_PEER_DISCONNECTED,
+        }
+    }
+}
+
+/// Peer liveness state returned by [`AndroidSenderEngine::send_heartbeat`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeartbeatStatus {
+    /// Mac peer is actively acknowledging heartbeats.
+    Connected,
+    /// No ACK received from Mac within the reconnect threshold; probing for recovery.
+    Reconnecting,
+}
+
+impl HeartbeatStatus {
+    pub fn status_code(self) -> i32 {
+        match self {
+            Self::Connected => HEARTBEAT_STATUS_CONNECTED,
+            Self::Reconnecting => HEARTBEAT_STATUS_RECONNECTING,
         }
     }
 }
@@ -103,6 +143,8 @@ pub enum PairPollResult {
     TimedOut,
     /// Mac owner revoked trust for this device.
     Revoked,
+    /// Mac receiver disconnected cleanly or stopped responding to heartbeats.
+    PeerDisconnected,
 }
 
 impl PairPollResult {
@@ -117,6 +159,7 @@ impl PairPollResult {
             Self::RejectedTooManyAttempts => PAIR_STATUS_REJECTED_TOO_MANY_ATTEMPTS,
             Self::TimedOut => PAIR_STATUS_TIMED_OUT,
             Self::Revoked => PAIR_STATUS_REVOKED,
+            Self::PeerDisconnected => PAIR_STATUS_PEER_DISCONNECTED,
         }
     }
 
@@ -161,6 +204,7 @@ enum PairingState {
     RejectedTooManyAttempts,
     TimedOut,
     Revoked,
+    PeerDisconnected,
 }
 
 /// Snapshot of sender telemetry written to Android's pre-allocated `FloatArray`.
@@ -188,6 +232,9 @@ impl SenderStatsSnapshot {
 /// Lock-free atomic stats & mute flags readable from UI thread while audio thread transmits.
 struct SenderAtomics {
     connected: AtomicBool,
+    reconnecting: AtomicBool,
+    revoked: AtomicBool,
+    peer_disconnected: AtomicBool,
     muted: AtomicBool,
     meter: AtomicLevelMeter,
     packets_sent: AtomicU64,
@@ -198,6 +245,9 @@ impl SenderAtomics {
     fn new() -> Self {
         Self {
             connected: AtomicBool::new(false),
+            reconnecting: AtomicBool::new(false),
+            revoked: AtomicBool::new(false),
+            peer_disconnected: AtomicBool::new(false),
             muted: AtomicBool::new(false),
             meter: AtomicLevelMeter::new(),
             packets_sent: AtomicU64::new(0),
@@ -206,6 +256,9 @@ impl SenderAtomics {
     }
 
     fn reset_session_counters(&self) {
+        self.reconnecting.store(false, Ordering::Release);
+        self.revoked.store(false, Ordering::Release);
+        self.peer_disconnected.store(false, Ordering::Release);
         self.meter.reset();
         self.packets_sent.store(0, Ordering::Relaxed);
         self.send_errors.store(0, Ordering::Relaxed);
@@ -231,10 +284,18 @@ struct SenderCore {
     client_id: [u8; PAIR_ID_LEN],
     saved_token: [u8; PAIR_TOKEN_LEN],
     device_name: String,
+    // Peer liveness tracking
+    last_peer_ack_at: Option<Instant>,
+    last_control_drain_at: Option<Instant>,
+    last_reconnect_pair_tx_at: Option<Instant>,
+    reconnecting: bool,
+    peer_disconnected: bool,
+    peer_reconnect_threshold: Duration,
+    peer_disconnect_timeout: Duration,
 }
 
 impl SenderCore {
-    fn new() -> Self {
+    fn new(peer_reconnect_threshold: Duration, peer_disconnect_timeout: Duration) -> Self {
         Self {
             socket: None,
             session_id: 0,
@@ -252,6 +313,13 @@ impl SenderCore {
             client_id: [0u8; PAIR_ID_LEN],
             saved_token: [0u8; PAIR_TOKEN_LEN],
             device_name: String::new(),
+            last_peer_ack_at: None,
+            last_control_drain_at: None,
+            last_reconnect_pair_tx_at: None,
+            reconnecting: false,
+            peer_disconnected: false,
+            peer_reconnect_threshold,
+            peer_disconnect_timeout,
         }
     }
 }
@@ -329,10 +397,27 @@ impl Default for AndroidSenderEngine {
 
 impl AndroidSenderEngine {
     pub fn new() -> Self {
+        Self::with_liveness_timeouts(
+            DEFAULT_PEER_RECONNECT_THRESHOLD,
+            DEFAULT_PEER_DISCONNECT_TIMEOUT,
+        )
+    }
+
+    /// Construct a sender engine with custom peer liveness thresholds (useful for tests).
+    pub fn with_liveness_timeouts(
+        peer_reconnect_threshold: Duration,
+        peer_disconnect_timeout: Duration,
+    ) -> Self {
+        let disconnect_timeout = peer_disconnect_timeout.max(peer_reconnect_threshold);
         Self {
             atomics: SenderAtomics::new(),
-            core: Mutex::new(SenderCore::new()),
+            core: Mutex::new(SenderCore::new(peer_reconnect_threshold, disconnect_timeout)),
         }
+    }
+
+    /// Returns `true` when connected but currently awaiting peer ACK recovery.
+    pub fn is_reconnecting(&self) -> bool {
+        self.atomics.reconnecting.load(Ordering::Acquire)
     }
 
     /// Legacy direct UDP connect (preserved for backwards compatibility).
@@ -349,6 +434,7 @@ impl AndroidSenderEngine {
         // Gracefully disconnect any previous active session first
         Self::send_disconnect_locked(&mut core);
 
+        let now = Instant::now();
         core.socket = Some(socket);
         core.session_id = next_session_id();
         core.seq = 0;
@@ -357,6 +443,11 @@ impl AndroidSenderEngine {
         core.frame_samples = frame_samples_for_rate(sr);
         core.pending_len = 0;
         core.pairing_state = PairingState::Idle;
+        core.last_peer_ack_at = Some(now);
+        core.last_control_drain_at = Some(now);
+        core.last_reconnect_pair_tx_at = None;
+        core.reconnecting = false;
+        core.peer_disconnected = false;
 
         self.atomics.reset_session_counters();
         self.atomics.connected.store(true, Ordering::Release);
@@ -408,6 +499,11 @@ impl AndroidSenderEngine {
         core.client_id = client_id;
         core.saved_token = saved_token;
         core.device_name = clean_name;
+        core.last_peer_ack_at = None;
+        core.last_control_drain_at = None;
+        core.last_reconnect_pair_tx_at = None;
+        core.reconnecting = false;
+        core.peer_disconnected = false;
 
         let now = Instant::now();
         core.pairing_state = PairingState::Requesting {
@@ -468,10 +564,10 @@ impl AndroidSenderEngine {
             return Err(SenderError::NotConnected);
         }
 
-        Self::drain_control_packets_locked(&mut core, &self.atomics);
+        let now = Instant::now();
+        Self::drain_control_packets_locked(&mut core, &self.atomics, now);
 
         // Retransmit PairRequest or apply timeouts after draining incoming replies
-        let now = Instant::now();
         match core.pairing_state.clone() {
             PairingState::Requesting {
                 started_at,
@@ -524,6 +620,7 @@ impl AndroidSenderEngine {
             PairingState::RejectedTooManyAttempts => PairPollResult::RejectedTooManyAttempts,
             PairingState::TimedOut => PairPollResult::TimedOut,
             PairingState::Revoked => PairPollResult::Revoked,
+            PairingState::PeerDisconnected => PairPollResult::PeerDisconnected,
         };
         Ok(res)
     }
@@ -531,6 +628,9 @@ impl AndroidSenderEngine {
     /// Gracefully send a `Disconnect` packet (twice for UDP reliability) and close the socket.
     pub fn disconnect(&self) {
         let was_connected = self.atomics.connected.swap(false, Ordering::AcqRel);
+        self.atomics.reconnecting.store(false, Ordering::Release);
+        self.atomics.revoked.store(false, Ordering::Release);
+        self.atomics.peer_disconnected.store(false, Ordering::Release);
         self.atomics.meter.reset();
         if let Ok(mut core) = self.core.lock() {
             if was_connected {
@@ -540,6 +640,11 @@ impl AndroidSenderEngine {
             core.session_id = 0;
             core.pending_len = 0;
             core.pairing_state = PairingState::Idle;
+            core.last_peer_ack_at = None;
+            core.last_control_drain_at = None;
+            core.last_reconnect_pair_tx_at = None;
+            core.reconnecting = false;
+            core.peer_disconnected = false;
         }
     }
 
@@ -568,22 +673,41 @@ impl AndroidSenderEngine {
         }
 
         let muted = self.atomics.muted.load(Ordering::Acquire);
+        let mut core = self
+            .core
+            .lock()
+            .map_err(|_| SenderError::Network("sender mutex poisoned".to_string()))?;
+
+        let now = Instant::now();
+        Self::maybe_drain_control_packets_locked(&mut core, &self.atomics, now);
+        if matches!(core.pairing_state, PairingState::Revoked) {
+            return Err(SenderError::Revoked);
+        }
+        if core.peer_disconnected {
+            return Err(SenderError::PeerDisconnected);
+        }
+        if !self.atomics.connected.load(Ordering::Acquire) {
+            return Err(SenderError::NotConnected);
+        }
+        if core.reconnecting {
+            core.pending_len = 0;
+            self.atomics.meter.reset();
+            return Ok(0);
+        }
+
         if muted {
             self.atomics.meter.reset();
         } else {
             self.atomics.meter.update_pcm16(pcm);
         }
 
-        let mut core = self
-            .core
-            .lock()
-            .map_err(|_| SenderError::Network("sender mutex poisoned".to_string()))?;
         Self::send_pcm16_locked(&mut core, &self.atomics, pcm, muted)
     }
 
-    /// Transmit a `Heartbeat` control packet without allocating and poll non-blockingly
-    /// for mid-stream `PairRejected(Revoked)` notifications from Mac.
-    pub fn send_heartbeat(&self) -> Result<(), SenderError> {
+    /// Transmit a `Heartbeat` control packet without allocating, poll non-blockingly
+    /// for `ControlAck`, graceful `Disconnect`, `PairApproved`, and `PairRejected(Revoked)`,
+    /// and evaluate peer liveness timeouts (`Connected -> Reconnecting -> PeerDisconnected`).
+    pub fn send_heartbeat(&self) -> Result<HeartbeatStatus, SenderError> {
         if !self.atomics.connected.load(Ordering::Acquire) {
             return Err(SenderError::NotConnected);
         }
@@ -592,16 +716,61 @@ impl AndroidSenderEngine {
             .lock()
             .map_err(|_| SenderError::Network("sender mutex poisoned".to_string()))?;
 
-        // Drain control packets to detect mid-stream trust revocation immediately (zero alloc)
-        Self::drain_control_packets_locked(&mut core, &self.atomics);
+        let now = Instant::now();
+        // Drain control packets to process ControlAck, Disconnect, PairApproved, and Revoked (zero alloc)
+        Self::drain_control_packets_locked(&mut core, &self.atomics, now);
+        core.last_control_drain_at = Some(now);
+
         if matches!(core.pairing_state, PairingState::Revoked) {
             return Err(SenderError::Revoked);
+        }
+        if core.peer_disconnected {
+            return Err(SenderError::PeerDisconnected);
         }
         if !self.atomics.connected.load(Ordering::Acquire) {
             return Err(SenderError::NotConnected);
         }
 
-        Self::send_heartbeat_locked(&mut core, &self.atomics)
+        // Evaluate peer ACK liveness
+        if let Some(last_ack) = core.last_peer_ack_at {
+            let silent_for = now.saturating_duration_since(last_ack);
+            if silent_for >= core.peer_disconnect_timeout {
+                Self::mark_peer_disconnected_locked(&mut core, &self.atomics);
+                return Err(SenderError::PeerDisconnected);
+            }
+            if silent_for >= core.peer_reconnect_threshold && !core.reconnecting {
+                core.reconnecting = true;
+                core.pending_len = 0;
+                core.last_reconnect_pair_tx_at = None;
+                self.atomics.reconnecting.store(true, Ordering::Release);
+                self.atomics.meter.reset();
+            }
+        }
+
+        // Best-effort heartbeat probe (ignore transient ICMP/network errors like ECONNREFUSED
+        // so the liveness timeout state machine continues to progress cleanly).
+        let _ = Self::send_heartbeat_locked(&mut core, &self.atomics);
+
+        // While reconnecting in a paired session, periodically resend trusted PairRequest so we
+        // auto-recover even after Mac's 2.5s inactivity timeout clears the old session_id.
+        if core.reconnecting
+            && core.client_id != [0u8; PAIR_ID_LEN]
+            && core.saved_token != [0u8; PAIR_TOKEN_LEN]
+        {
+            let should_probe_pair = core.last_reconnect_pair_tx_at.is_none_or(|last| {
+                now.saturating_duration_since(last) >= RECONNECT_PAIR_REQUEST_INTERVAL
+            });
+            if should_probe_pair {
+                let _ = Self::send_pair_request_locked(&mut core);
+                core.last_reconnect_pair_tx_at = Some(now);
+            }
+        }
+
+        if core.reconnecting {
+            Ok(HeartbeatStatus::Reconnecting)
+        } else {
+            Ok(HeartbeatStatus::Connected)
+        }
     }
 
     /// Lock-free telemetry snapshot (zero allocations, zero mutexes).
@@ -633,6 +802,23 @@ impl AndroidSenderEngine {
         let Ok(mut core) = self.core.lock() else {
             return Ok(Err(SenderError::Network("sender mutex poisoned".to_string())));
         };
+
+        let now = Instant::now();
+        Self::maybe_drain_control_packets_locked(&mut core, &self.atomics, now);
+        if matches!(core.pairing_state, PairingState::Revoked) {
+            return Ok(Err(SenderError::Revoked));
+        }
+        if core.peer_disconnected {
+            return Ok(Err(SenderError::PeerDisconnected));
+        }
+        if !self.atomics.connected.load(Ordering::Acquire) {
+            return Ok(Err(SenderError::NotConnected));
+        }
+        if core.reconnecting {
+            core.pending_len = 0;
+            self.atomics.meter.reset();
+            return Ok(Ok(0));
+        }
 
         let mut offset = 0usize;
         let mut total_sent = 0usize;
@@ -687,8 +873,42 @@ impl AndroidSenderEngine {
         Ok(())
     }
 
+    fn maybe_drain_control_packets_locked(
+        core: &mut SenderCore,
+        atomics: &SenderAtomics,
+        now: Instant,
+    ) {
+        let should_drain = core
+            .last_control_drain_at
+            .is_none_or(|last| now.saturating_duration_since(last) >= CONTROL_DRAIN_INTERVAL);
+        if should_drain {
+            Self::drain_control_packets_locked(core, atomics, now);
+            core.last_control_drain_at = Some(now);
+        }
+    }
+
+    fn mark_peer_disconnected_locked(core: &mut SenderCore, atomics: &SenderAtomics) {
+        core.peer_disconnected = true;
+        core.reconnecting = false;
+        core.last_reconnect_pair_tx_at = None;
+        if matches!(core.pairing_state, PairingState::Approved { .. }) {
+            core.pairing_state = PairingState::PeerDisconnected;
+        }
+        atomics.peer_disconnected.store(true, Ordering::Release);
+        atomics.reconnecting.store(false, Ordering::Release);
+        atomics.connected.store(false, Ordering::Release);
+        atomics.meter.reset();
+        core.socket = None;
+        core.session_id = 0;
+        core.pending_len = 0;
+    }
+
     /// Non-blocking drain of incoming UDP control packets (zero heap allocations).
-    fn drain_control_packets_locked(core: &mut SenderCore, atomics: &SenderAtomics) {
+    fn drain_control_packets_locked(
+        core: &mut SenderCore,
+        atomics: &SenderAtomics,
+        now: Instant,
+    ) {
         // Bound iterations per poll to prevent starvation under a packet flood
         for _ in 0..32 {
             let recv_res = match core.socket.as_ref() {
@@ -708,6 +928,22 @@ impl AndroidSenderEngine {
             };
 
             match pkt.header.packet_type {
+                PacketType::ControlAck => {
+                    if core.session_id != 0 && pkt.header.session_id == core.session_id {
+                        core.last_peer_ack_at = Some(now);
+                        if core.reconnecting {
+                            core.reconnecting = false;
+                            core.last_reconnect_pair_tx_at = None;
+                            atomics.reconnecting.store(false, Ordering::Release);
+                        }
+                    }
+                }
+                PacketType::Disconnect => {
+                    if core.session_id != 0 && pkt.header.session_id == core.session_id {
+                        Self::mark_peer_disconnected_locked(core, atomics);
+                        break;
+                    }
+                }
                 PacketType::PairPinRequired => {
                     if let Ok(req) = PairPinRequiredPayload::decode(&pkt) {
                         if req.client_id == core.client_id {
@@ -752,12 +988,37 @@ impl AndroidSenderEngine {
                                 core.seq = 0;
                                 core.timestamp_samples = 0;
                                 core.pending_len = 0;
+                                core.saved_token = app.auth_token;
+                                core.last_peer_ack_at = Some(now);
+                                core.last_control_drain_at = Some(now);
+                                core.last_reconnect_pair_tx_at = None;
+                                core.reconnecting = false;
+                                core.peer_disconnected = false;
                                 core.pairing_state = PairingState::Approved {
                                     mac_id: app.mac_id,
                                     auth_token: app.auth_token,
                                 };
                                 atomics.reset_session_counters();
                                 atomics.connected.store(true, Ordering::Release);
+                            } else if core.reconnecting {
+                                if core.session_id != app.authorized_session_id {
+                                    core.session_id = app.authorized_session_id;
+                                    core.seq = 0;
+                                    core.timestamp_samples = 0;
+                                    core.pending_len = 0;
+                                }
+                                core.saved_token = app.auth_token;
+                                core.last_peer_ack_at = Some(now);
+                                core.last_reconnect_pair_tx_at = None;
+                                core.reconnecting = false;
+                                core.pairing_state = PairingState::Approved {
+                                    mac_id: app.mac_id,
+                                    auth_token: app.auth_token,
+                                };
+                                atomics.reconnecting.store(false, Ordering::Release);
+                                atomics.connected.store(true, Ordering::Release);
+                            } else if app.authorized_session_id == core.session_id {
+                                core.last_peer_ack_at = Some(now);
                             }
                         }
                     }
@@ -773,6 +1034,12 @@ impl AndroidSenderEngine {
                                     PairingState::RejectedTooManyAttempts
                                 }
                             };
+                            core.reconnecting = false;
+                            core.last_reconnect_pair_tx_at = None;
+                            if rej.reason == PairRejectReason::Revoked {
+                                atomics.revoked.store(true, Ordering::Release);
+                            }
+                            atomics.reconnecting.store(false, Ordering::Release);
                             atomics.connected.store(false, Ordering::Release);
                             atomics.meter.reset();
                             core.socket = None;
@@ -1218,5 +1485,261 @@ mod tests {
             sender.send_pcm16(&[2000i16; 480]),
             Err(SenderError::NotConnected)
         ));
+    }
+
+    fn approve_paired_session(
+        sender: &AndroidSenderEngine,
+        mac_sock: &UdpSocket,
+        client_id: [u8; 16],
+        mac_id: [u8; 16],
+        auth_token: [u8; 16],
+        session_id: u32,
+    ) -> SocketAddr {
+        let port = mac_sock.local_addr().unwrap().port();
+        sender
+            .start_pairing("127.0.0.1", port, 48_000, client_id, "Pixel 10 Pro", auth_token)
+            .unwrap();
+        let mut buf = [0u8; MAX_PACKET_SIZE];
+        let (n, client_addr) = mac_sock.recv_from(&mut buf).unwrap();
+        let pkt = decode_packet(&buf[..n]).unwrap();
+        assert_eq!(pkt.header.packet_type, PacketType::PairRequest);
+
+        let n = encode_pair_approved(&client_id, &mac_id, &auth_token, session_id, &mut buf)
+            .unwrap();
+        mac_sock.send_to(&buf[..n], client_addr).unwrap();
+
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            if let Ok(PairPollResult::Approved { .. }) = sender.poll_pairing() {
+                return client_addr;
+            }
+            assert!(Instant::now() < deadline, "timed out awaiting PairApproved");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn heartbeat_control_ack_keeps_session_healthy_and_graceful_disconnect_stops_immediately() {
+        let mac_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        mac_sock
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+
+        let client_id = [0x21u8; 16];
+        let mac_id = [0x22u8; 16];
+        let auth_token = [0x23u8; 16];
+        let session_id = 0x1122_3344u32;
+
+        let sender = AndroidSenderEngine::with_liveness_timeouts(
+            Duration::from_millis(80),
+            Duration::from_millis(250),
+        );
+        let client_addr =
+            approve_paired_session(&sender, &mac_sock, client_id, mac_id, auth_token, session_id);
+
+        let mut buf = [0u8; MAX_PACKET_SIZE];
+        // Repeatedly exchange Heartbeat -> ControlAck well past the 80ms reconnect threshold
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(30));
+            assert_eq!(sender.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+            assert!(!sender.is_reconnecting());
+
+            let (n, _) = mac_sock.recv_from(&mut buf).unwrap();
+            let hb = decode_packet(&buf[..n]).unwrap();
+            assert_eq!(hb.header.packet_type, PacketType::Heartbeat);
+            assert_eq!(hb.header.session_id, session_id);
+
+            let ack = PacketHeader::control(
+                PacketType::ControlAck,
+                hb.header.session_id,
+                hb.header.seq,
+                hb.header.timestamp_samples,
+                hb.header.sample_rate,
+                hb.header.channels,
+                false,
+            );
+            let ack_len = encode_control(&ack, &mut buf).unwrap();
+            mac_sock.send_to(&buf[..ack_len], client_addr).unwrap();
+        }
+        assert!(sender.stats().connected);
+        assert!(!sender.is_reconnecting());
+
+        // Disconnect with WRONG session_id must be ignored
+        let bogus_disc = PacketHeader::control(
+            PacketType::Disconnect,
+            session_id ^ 0xFFFF,
+            0,
+            0,
+            DEFAULT_SAMPLE_RATE,
+            DEFAULT_CHANNELS,
+            false,
+        );
+        let len = encode_control(&bogus_disc, &mut buf).unwrap();
+        mac_sock.send_to(&buf[..len], client_addr).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+        assert_eq!(sender.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+        let _ = mac_sock.recv_from(&mut buf).unwrap();
+
+        // Disconnect with MATCHING session_id immediately terminates stream on send_heartbeat
+        let valid_disc = PacketHeader::control(
+            PacketType::Disconnect,
+            session_id,
+            0,
+            0,
+            DEFAULT_SAMPLE_RATE,
+            DEFAULT_CHANNELS,
+            false,
+        );
+        let len = encode_control(&valid_disc, &mut buf).unwrap();
+        mac_sock.send_to(&buf[..len], client_addr).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+
+        assert!(matches!(
+            sender.send_heartbeat(),
+            Err(SenderError::PeerDisconnected)
+        ));
+        assert!(!sender.stats().connected);
+        assert!(!sender.is_reconnecting());
+        assert_eq!(
+            sender.poll_pairing().unwrap(),
+            PairPollResult::PeerDisconnected
+        );
+        assert!(matches!(
+            sender.send_pcm16(&[1000i16; 480]),
+            Err(SenderError::NotConnected)
+        ));
+    }
+
+    #[test]
+    fn peer_silence_transitions_connected_to_reconnecting_to_disconnected() {
+        let mac_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        mac_sock
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+
+        let sender = AndroidSenderEngine::with_liveness_timeouts(
+            Duration::from_millis(70),
+            Duration::from_millis(180),
+        );
+        approve_paired_session(
+            &sender,
+            &mac_sock,
+            [0x31u8; 16],
+            [0x32u8; 16],
+            [0x33u8; 16],
+            0x2233_4455,
+        );
+
+        // Immediately after approval -> Connected
+        assert_eq!(sender.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+        assert!(!sender.is_reconnecting());
+
+        // Peer stops replying -> after 70ms enters Reconnecting
+        std::thread::sleep(Duration::from_millis(85));
+        assert_eq!(
+            sender.send_heartbeat().unwrap(),
+            HeartbeatStatus::Reconnecting
+        );
+        assert!(sender.is_reconnecting());
+        assert!(sender.stats().connected);
+
+        // While Reconnecting, send_pcm16 pauses audio emission and keeps meter at 0
+        assert_eq!(sender.send_pcm16(&[12_000i16; 480]).unwrap(), 0);
+        assert_eq!(sender.stats().rms, 0.0);
+        assert_eq!(sender.stats().peak, 0.0);
+
+        // After >= 180ms total silence -> PeerDisconnected
+        std::thread::sleep(Duration::from_millis(115));
+        assert!(matches!(
+            sender.send_heartbeat(),
+            Err(SenderError::PeerDisconnected)
+        ));
+        assert!(!sender.stats().connected);
+        assert!(!sender.is_reconnecting());
+        assert_eq!(
+            sender.poll_pairing().unwrap(),
+            PairPollResult::PeerDisconnected
+        );
+    }
+
+    #[test]
+    fn reconnecting_recovers_to_connected_on_control_ack_and_pair_approved() {
+        let mac_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        mac_sock
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+
+        let client_id = [0x41u8; 16];
+        let mac_id = [0x42u8; 16];
+        let auth_token = [0x43u8; 16];
+        let session_id = 0x5566_7788u32;
+
+        let sender = AndroidSenderEngine::with_liveness_timeouts(
+            Duration::from_millis(70),
+            Duration::from_millis(500),
+        );
+        let client_addr =
+            approve_paired_session(&sender, &mac_sock, client_id, mac_id, auth_token, session_id);
+
+        // Enter Reconnecting due to peer silence
+        std::thread::sleep(Duration::from_millis(85));
+        assert_eq!(
+            sender.send_heartbeat().unwrap(),
+            HeartbeatStatus::Reconnecting
+        );
+        assert!(sender.is_reconnecting());
+
+        // Recovery path 1: Mac replies with ControlAck for the active session
+        let mut buf = [0u8; MAX_PACKET_SIZE];
+        let ack = PacketHeader::control(
+            PacketType::ControlAck,
+            session_id,
+            0,
+            0,
+            DEFAULT_SAMPLE_RATE,
+            DEFAULT_CHANNELS,
+            false,
+        );
+        let ack_len = encode_control(&ack, &mut buf).unwrap();
+        mac_sock.send_to(&buf[..ack_len], client_addr).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+
+        assert_eq!(sender.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+        assert!(!sender.is_reconnecting());
+        assert_eq!(sender.send_pcm16(&[5000i16; 480]).unwrap(), 1);
+
+        // Drain queued packets on mock Mac socket
+        mac_sock.set_nonblocking(true).unwrap();
+        while mac_sock.recv_from(&mut buf).is_ok() {}
+        mac_sock.set_nonblocking(false).unwrap();
+
+        // Enter Reconnecting again and recover via PairApproved with a fresh session_id
+        std::thread::sleep(Duration::from_millis(85));
+        assert_eq!(
+            sender.send_heartbeat().unwrap(),
+            HeartbeatStatus::Reconnecting
+        );
+        assert!(sender.is_reconnecting());
+
+        let new_session_id = 0x99AA_BBCCu32;
+        let app_len =
+            encode_pair_approved(&client_id, &mac_id, &auth_token, new_session_id, &mut buf)
+                .unwrap();
+        mac_sock.send_to(&buf[..app_len], client_addr).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+
+        assert_eq!(sender.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+        assert!(!sender.is_reconnecting());
+
+        // Subsequent Audio packet MUST carry the newly authorized session_id
+        mac_sock.set_nonblocking(true).unwrap();
+        while mac_sock.recv_from(&mut buf).is_ok() {}
+        mac_sock.set_nonblocking(false).unwrap();
+
+        assert_eq!(sender.send_pcm16(&[6000i16; 480]).unwrap(), 1);
+        let (n, _) = mac_sock.recv_from(&mut buf).unwrap();
+        let audio = decode_packet(&buf[..n]).unwrap();
+        assert_eq!(audio.header.packet_type, PacketType::Audio);
+        assert_eq!(audio.header.session_id, new_session_id);
     }
 }

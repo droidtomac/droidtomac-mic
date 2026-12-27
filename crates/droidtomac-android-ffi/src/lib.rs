@@ -304,7 +304,7 @@ pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nat
             return ERR_INVALID_HANDLE;
         };
         match engine.send_heartbeat() {
-            Ok(()) => 0,
+            Ok(status) => status.status_code(),
             Err(e) => e.code(),
         }
     }))

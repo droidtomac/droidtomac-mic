@@ -24,6 +24,12 @@ class NotificationPersistencePolicyTest {
                 isStopping = false,
             ),
         )
+        assertTrue(
+            NotificationPersistencePolicy.shouldRepostOnDismiss(
+                connectionState = ConnectionState.RECONNECTING,
+                isStopping = false,
+            ),
+        )
 
         val mutedStreamingSnapshot = StreamingSnapshot(
             connectionState = ConnectionState.CONNECTED,
@@ -78,6 +84,12 @@ class NotificationPersistencePolicyTest {
         assertFalse(
             NotificationPersistencePolicy.shouldRepostOnDismiss(
                 connectionState = ConnectionState.CONNECTED,
+                isStopping = true,
+            ),
+        )
+        assertFalse(
+            NotificationPersistencePolicy.shouldRepostOnDismiss(
+                connectionState = ConnectionState.RECONNECTING,
                 isStopping = true,
             ),
         )

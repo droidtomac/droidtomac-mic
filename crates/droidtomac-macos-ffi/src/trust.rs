@@ -504,6 +504,14 @@ impl TrustState {
             .map(|s| s.device_name.clone())
     }
 
+    /// Return the currently authorized session's `(peer_addr, session_id)`, if any.
+    pub fn active_session_endpoint(&self) -> Option<(SocketAddr, u32)> {
+        self.active_session
+            .as_ref()
+            .filter(|s| s.session_id != 0)
+            .map(|s| (s.peer_addr, s.session_id))
+    }
+
     /// Clear `active_session` only if `(peer_ip, session_id)` matches (for authorized Disconnect).
     pub fn clear_active_session_if_matches(&mut self, peer_ip: IpAddr, session_id: u32) -> bool {
         if self.is_authorized(peer_ip, session_id) {

@@ -145,6 +145,12 @@ class PairingHandshakeRunner(
                     )
                 }
 
+                NativeContract.PAIR_STATUS_PEER_DISCONNECTED,
+                NativeContract.ERR_PEER_DISCONNECTED,
+                -> {
+                    return PairingOutcome.Failed(StreamingError.MacDisconnected)
+                }
+
                 else -> {
                     return PairingOutcome.Failed(StreamingError.ConnectFailed(status))
                 }

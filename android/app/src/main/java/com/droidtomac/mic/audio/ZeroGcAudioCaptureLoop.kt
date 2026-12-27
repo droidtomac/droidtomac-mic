@@ -126,6 +126,8 @@ class ZeroGcAudioCaptureLoop(
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
     },
     private val onStats: TelemetryListener? = null,
+    private val onConnectionHealthChanged: ((reconnecting: Boolean) -> Unit)? = null,
+    private val onPeerDisconnected: (() -> Unit)? = null,
     private val onRevoked: (() -> Unit)? = null,
     private val onFatalError: ((StreamingError) -> Unit)? = null,
 ) {
@@ -150,6 +152,7 @@ class ZeroGcAudioCaptureLoop(
         var lastStatsMs = 0L
         var lastHeartbeatMs = clockMs()
         var consecutiveErrors = 0
+        var isReconnecting = false
 
         try {
             audioSource.startRecording()
@@ -162,6 +165,9 @@ class ZeroGcAudioCaptureLoop(
                     val sent = sender.sendPcm16(pcmBuffer, readCount)
                     if (sent == NativeContract.ERR_REVOKED) {
                         notifyRevoked()
+                        break
+                    } else if (sent == NativeContract.ERR_PEER_DISCONNECTED) {
+                        notifyPeerDisconnected()
                         break
                     } else if (sent == NativeContract.ERR_NOT_CONNECTED ||
                         sent == NativeContract.ERR_INVALID_HANDLE
@@ -177,18 +183,31 @@ class ZeroGcAudioCaptureLoop(
                     }
                 }
 
-                // Periodic zero-GC heartbeat also drains control packets to detect mid-stream
-                // Mac revocation within ~500 ms even while audio is continuously streaming.
+                // Periodic zero-GC heartbeat drains control packets (ControlAck, Disconnect,
+                // PairApproved, PairRejected) and tracks peer liveness.
                 if (nowMs - lastHeartbeatMs >= heartbeatIntervalMs) {
                     val hbResult = sender.sendHeartbeat()
                     lastHeartbeatMs = nowMs
                     if (hbResult == NativeContract.ERR_REVOKED) {
                         notifyRevoked()
                         break
+                    } else if (hbResult == NativeContract.ERR_PEER_DISCONNECTED) {
+                        notifyPeerDisconnected()
+                        break
                     } else if (hbResult == NativeContract.ERR_NOT_CONNECTED ||
                         hbResult == NativeContract.ERR_INVALID_HANDLE
                     ) {
                         break
+                    } else if (hbResult == NativeContract.HEARTBEAT_STATUS_RECONNECTING) {
+                        if (!isReconnecting) {
+                            isReconnecting = true
+                            onConnectionHealthChanged?.invoke(true)
+                        }
+                    } else if (hbResult == NativeContract.HEARTBEAT_STATUS_CONNECTED) {
+                        if (isReconnecting) {
+                            isReconnecting = false
+                            onConnectionHealthChanged?.invoke(false)
+                        }
                     }
                 }
 
@@ -221,6 +240,15 @@ class ZeroGcAudioCaptureLoop(
             revokedCallback.invoke()
         } else {
             onFatalError?.invoke(StreamingError.PairingRevoked)
+        }
+    }
+
+    private fun notifyPeerDisconnected() {
+        val disconnectedCallback = onPeerDisconnected
+        if (disconnectedCallback != null) {
+            disconnectedCallback.invoke()
+        } else {
+            onFatalError?.invoke(StreamingError.MacDisconnected)
         }
     }
 

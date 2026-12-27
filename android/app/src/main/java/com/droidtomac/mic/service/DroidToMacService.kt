@@ -52,7 +52,8 @@ object NotificationPersistencePolicy {
         return connectionState == ConnectionState.PAIRING_REQUESTING ||
             connectionState == ConnectionState.PAIRING_PIN_REQUIRED ||
             connectionState == ConnectionState.CONNECTING ||
-            connectionState == ConnectionState.CONNECTED
+            connectionState == ConnectionState.CONNECTED ||
+            connectionState == ConnectionState.RECONNECTING
     }
 
     fun shouldRepostOnDismiss(
@@ -69,6 +70,7 @@ object NotificationPersistencePolicy {
  */
 enum class StreamingNotificationMode {
     CONNECTING,
+    RECONNECTING,
     MUTED,
     LIVE,
 }
@@ -87,6 +89,7 @@ object StreamingNotificationPolicy {
         connectionState == ConnectionState.PAIRING_REQUESTING ||
             connectionState == ConnectionState.PAIRING_PIN_REQUIRED ||
             connectionState == ConnectionState.CONNECTING -> StreamingNotificationMode.CONNECTING
+        connectionState == ConnectionState.RECONNECTING -> StreamingNotificationMode.RECONNECTING
         isMuted -> StreamingNotificationMode.MUTED
         else -> StreamingNotificationMode.LIVE
     }
@@ -513,6 +516,33 @@ class DroidToMacService : Service() {
                     sendErrors = sendErrors,
                 )
             },
+            onConnectionHealthChanged = { reconnecting ->
+                if (!stoppingFlag.get() && sessionGeneration.get() == generation) {
+                    if (reconnecting) {
+                        DroidToMacStateRepository.setReconnecting()
+                    } else {
+                        DroidToMacStateRepository.setReconnected()
+                    }
+                    val nextState = if (reconnecting) {
+                        ConnectionState.RECONNECTING
+                    } else {
+                        ConnectionState.CONNECTED
+                    }
+                    updateNotification(
+                        connectionState = nextState,
+                        targetLabel = label,
+                        targetHost = host,
+                        isMuted = mutedFlag.get(),
+                    )
+                }
+            },
+            onPeerDisconnected = {
+                stoppingFlag.set(true)
+                controlExecutor.execute {
+                    stopStreamingInternal(error = StreamingError.MacDisconnected)
+                    stopForegroundAndSelf()
+                }
+            },
             onRevoked = {
                 endpointPreferences.removeTrustedMacMatching(approvedMacIdHex, host)
                 stoppingFlag.set(true)
@@ -774,7 +804,6 @@ class DroidToMacService : Service() {
         )
 
         val mode = StreamingNotificationPolicy.modeFor(connectionState, isMuted)
-        val isLive = mode == StreamingNotificationMode.LIVE
 
         val title = StreamingNotificationPolicy.formatCleanNotificationTitle(
             targetLabel = targetLabel,
@@ -784,12 +813,20 @@ class DroidToMacService : Service() {
         val subtitle = when (mode) {
             StreamingNotificationMode.CONNECTING ->
                 localized.getString(R.string.notification_text_connecting)
+            StreamingNotificationMode.RECONNECTING ->
+                localized.getString(R.string.notification_text_reconnecting)
             StreamingNotificationMode.MUTED ->
                 localized.getString(R.string.notification_text_muted)
             StreamingNotificationMode.LIVE ->
                 localized.getString(R.string.notification_text_streaming)
         }
-        val accentColorRes = if (isLive) R.color.status_live else R.color.ink_tertiary
+        val accentColorRes = when (mode) {
+            StreamingNotificationMode.LIVE -> R.color.status_live
+            StreamingNotificationMode.RECONNECTING -> R.color.status_warning
+            StreamingNotificationMode.CONNECTING,
+            StreamingNotificationMode.MUTED,
+            -> R.color.ink_tertiary
+        }
 
         val nowWallMs = System.currentTimeMillis()
         val startedAtMs = chronometerTracker.currentOrStart(nowWallMs)
@@ -799,7 +836,13 @@ class DroidToMacService : Service() {
             nowElapsedRealtimeMs = SystemClock.elapsedRealtime(),
         )
 
-        val dotDrawableRes = if (isLive) R.drawable.bg_notif_dot_live else R.drawable.bg_notif_dot_idle
+        val dotDrawableRes = when (mode) {
+            StreamingNotificationMode.LIVE -> R.drawable.bg_notif_dot_live
+            StreamingNotificationMode.RECONNECTING -> R.drawable.bg_notif_dot_warning
+            StreamingNotificationMode.CONNECTING,
+            StreamingNotificationMode.MUTED,
+            -> R.drawable.bg_notif_dot_idle
+        }
 
         // Compact (collapsed) custom view — zero box-in-box, fits cleanly inside DecoratedCustomViewStyle
         val compactViews = RemoteViews(packageName, R.layout.notification_streaming_compact).apply {
@@ -815,9 +858,11 @@ class DroidToMacService : Service() {
             setTextViewText(R.id.notif_badge_live, localized.getString(R.string.notification_badge_live))
             setTextViewText(R.id.notif_badge_muted, localized.getString(R.string.notification_badge_muted))
             setTextViewText(R.id.notif_badge_connecting, localized.getString(R.string.notification_badge_connecting))
+            setTextViewText(R.id.notif_badge_reconnecting, localized.getString(R.string.notification_badge_reconnecting))
             setViewVisibility(R.id.notif_badge_live, if (mode == StreamingNotificationMode.LIVE) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.notif_badge_muted, if (mode == StreamingNotificationMode.MUTED) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.notif_badge_connecting, if (mode == StreamingNotificationMode.CONNECTING) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.notif_badge_reconnecting, if (mode == StreamingNotificationMode.RECONNECTING) View.VISIBLE else View.GONE)
 
             setChronometer(R.id.notif_chronometer, chronometerBase, null, true)
             setTextViewText(R.id.notif_title, title)

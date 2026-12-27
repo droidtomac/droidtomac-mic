@@ -15,7 +15,9 @@ class ZeroGcAudioCaptureLoopTest {
         override var isOpen: Boolean = true
         var packetsSent: Long = 0
         var heartbeatsSent: Int = 0
+        var nextSendPcmResult: Int = 1
         var nextHeartbeatResult: Int = 0
+        var heartbeatResults: ArrayDeque<Int> = ArrayDeque()
         val seenPcmBuffers = mutableListOf<ShortArray>()
         val seenStatsBuffers = mutableListOf<FloatArray>()
         val seenSampleCounts = mutableListOf<Int>()
@@ -37,13 +39,15 @@ class ZeroGcAudioCaptureLoopTest {
         override fun sendPcm16(pcm: ShortArray, sampleCount: Int): Int {
             seenPcmBuffers.add(pcm)
             seenSampleCounts.add(sampleCount)
-            packetsSent += 1
-            return 1
+            if (nextSendPcmResult >= 0) {
+                packetsSent += nextSendPcmResult.toLong()
+            }
+            return nextSendPcmResult
         }
 
         override fun sendHeartbeat(): Int {
             heartbeatsSent += 1
-            return nextHeartbeatResult
+            return if (heartbeatResults.isNotEmpty()) heartbeatResults.removeFirst() else nextHeartbeatResult
         }
 
         override fun getStats(outStats: FloatArray): Int {
@@ -195,5 +199,95 @@ class ZeroGcAudioCaptureLoopTest {
         assertEquals(1, revokedCallbacks)
         assertEquals(1, sender.heartbeatsSent)
         assertEquals(2, sender.seenPcmBuffers.size)
+    }
+
+    @Test
+    fun reportsReconnectingRecoveryAndPeerDisconnectTransitionsCleanly() {
+        val sender = FakeSenderBridge().apply {
+            heartbeatResults = ArrayDeque(
+                listOf(
+                    NativeContract.HEARTBEAT_STATUS_CONNECTED,
+                    NativeContract.HEARTBEAT_STATUS_RECONNECTING,
+                    NativeContract.HEARTBEAT_STATUS_RECONNECTING, // duplicate should not re-fire
+                    NativeContract.HEARTBEAT_STATUS_CONNECTED,
+                    NativeContract.HEARTBEAT_STATUS_CONNECTED, // duplicate should not re-fire
+                    NativeContract.HEARTBEAT_STATUS_RECONNECTING,
+                    NativeContract.ERR_PEER_DISCONNECTED,
+                ),
+            )
+        }
+        var nowMs = 0L
+        var stoppedAndReleased = false
+        val healthTransitions = mutableListOf<Boolean>()
+        var peerDisconnectedCallbacks = 0
+
+        val source = object : AudioFrameSource {
+            override fun startRecording() {}
+            override fun readBlocking(buffer: ShortArray, offset: Int, size: Int): Int {
+                nowMs += 500L
+                buffer[offset] = 256
+                return size
+            }
+
+            override fun stopAndRelease() {
+                stoppedAndReleased = true
+            }
+        }
+
+        val loop = ZeroGcAudioCaptureLoop(
+            sender = sender,
+            audioSource = source,
+            heartbeatIntervalMs = 500L,
+            clockMs = { nowMs },
+            setUrgentThreadPriority = {},
+            onConnectionHealthChanged = { reconnecting -> healthTransitions.add(reconnecting) },
+            onPeerDisconnected = { peerDisconnectedCallbacks += 1 },
+        )
+
+        loop.runLoop()
+
+        assertTrue(stoppedAndReleased)
+        assertEquals(listOf(true, false, true), healthTransitions)
+        assertEquals(1, peerDisconnectedCallbacks)
+        assertEquals(7, sender.heartbeatsSent)
+    }
+
+    @Test
+    fun detectsGracefulMacDisconnectImmediatelyDuringSendPcm16() {
+        val sender = FakeSenderBridge().apply {
+            nextSendPcmResult = NativeContract.ERR_PEER_DISCONNECTED
+        }
+        var nowMs = 0L
+        var stoppedAndReleased = false
+        var peerDisconnectedCallbacks = 0
+
+        val source = object : AudioFrameSource {
+            override fun startRecording() {}
+            override fun readBlocking(buffer: ShortArray, offset: Int, size: Int): Int {
+                nowMs += 10L
+                buffer[offset] = 512
+                return size
+            }
+
+            override fun stopAndRelease() {
+                stoppedAndReleased = true
+            }
+        }
+
+        val loop = ZeroGcAudioCaptureLoop(
+            sender = sender,
+            audioSource = source,
+            heartbeatIntervalMs = 500L,
+            clockMs = { nowMs },
+            setUrgentThreadPriority = {},
+            onPeerDisconnected = { peerDisconnectedCallbacks += 1 },
+        )
+
+        loop.runLoop()
+
+        assertTrue(stoppedAndReleased)
+        assertEquals(1, peerDisconnectedCallbacks)
+        assertEquals(0, sender.heartbeatsSent)
+        assertEquals(1, sender.seenPcmBuffers.size)
     }
 }

@@ -782,11 +782,13 @@ class MainActivity : AppCompatActivity() {
     ) {
         val isLive = snapshot.connectionState == ConnectionState.CONNECTED && !snapshot.isMuted
         val isMutedLive = snapshot.connectionState == ConnectionState.CONNECTED && snapshot.isMuted
+        val isReconnecting = snapshot.connectionState == ConnectionState.RECONNECTING
         val isConnectingOrPairing = snapshot.connectionState == ConnectionState.CONNECTING || snapshot.isPairing
 
         val dotColorRes = when {
             isLive -> R.color.status_live
             isMutedLive -> R.color.status_muted
+            isReconnecting -> R.color.status_warning
             isConnectingOrPairing -> R.color.status_connecting
             snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
             readiness.readinessBanner != ReadinessBanner.NONE -> R.color.status_warning
@@ -799,6 +801,7 @@ class MainActivity : AppCompatActivity() {
         val kickerText = when {
             isLive -> getString(R.string.kicker_live_fmt, formatElapsed(snapshot.sessionStartedAtMs))
             isMutedLive -> getString(R.string.kicker_muted_fmt, formatElapsed(snapshot.sessionStartedAtMs))
+            isReconnecting -> getString(R.string.kicker_reconnecting)
             isConnectingOrPairing -> getString(R.string.kicker_connecting)
             snapshot.connectionState == ConnectionState.ERROR -> getString(R.string.kicker_error)
             readiness.readinessBanner == ReadinessBanner.WIFI_OFF -> getString(R.string.kicker_wifi_off)
@@ -809,6 +812,7 @@ class MainActivity : AppCompatActivity() {
         val kickerColorRes = when {
             isLive -> R.color.ink_primary
             isMutedLive -> R.color.ink_secondary
+            isReconnecting -> R.color.status_warning
             isConnectingOrPairing -> R.color.status_connecting
             snapshot.connectionState == ConnectionState.ERROR -> R.color.status_error
             readiness.readinessBanner != ReadinessBanner.NONE -> R.color.status_warning
@@ -888,6 +892,7 @@ class MainActivity : AppCompatActivity() {
             -> R.string.headline_connecting
             ConnectionState.CONNECTED ->
                 if (snapshot.isMuted) R.string.headline_muted else R.string.headline_on_air
+            ConnectionState.RECONNECTING -> R.string.headline_reconnecting
             ConnectionState.ERROR -> R.string.headline_error
         }
         binding.textHeadline.setText(headlineRes)

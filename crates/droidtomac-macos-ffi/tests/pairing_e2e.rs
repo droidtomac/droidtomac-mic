@@ -1,7 +1,9 @@
 //! End-to-end loopback integration tests exercising the real Android Rust sender
 //! (`AndroidSenderEngine`) against the real macOS C-FFI receiver (`DroidToMacHandle`).
 
-use droidtomac_android_ffi::sender::{AndroidSenderEngine, PairPollResult, SenderError};
+use droidtomac_android_ffi::sender::{
+    AndroidSenderEngine, HeartbeatStatus, PairPollResult, SenderError,
+};
 use droidtomac_macos_ffi::telemetry::{ReceiverState, DROIDTOMAC_OK};
 use droidtomac_macos_ffi::{
     droidtomac_add_trusted_device, droidtomac_cancel_pair_request, droidtomac_create,
@@ -17,8 +19,10 @@ use droidtomac_protocol::{
 };
 use std::f32::consts::TAU;
 use std::ffi::{c_char, CString};
-use std::net::UdpSocket;
+use std::net::{SocketAddr, UdpSocket};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -550,4 +554,244 @@ fn e2e_mid_stream_revocation_immediately_stops_audio() {
             remaining_attempts: 5
         }
     );
+}
+
+#[test]
+fn e2e_heartbeat_control_ack_round_trip_keeps_stream_healthy() {
+    let mac_id = [0x81u8; 16];
+    let client_id = [0x82u8; 16];
+    let saved_token = [0x83u8; 16];
+    let (mac, port) = MacReceiverGuard::start_ephemeral(mac_id);
+
+    unsafe {
+        let cid_c = CString::new(hex_encode_16(&client_id)).unwrap();
+        let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
+        let name_c = CString::new("Heartbeat Phone").unwrap();
+        assert_eq!(
+            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            DROIDTOMAC_OK
+        );
+    }
+
+    let android = AndroidSenderEngine::with_liveness_timeouts(
+        Duration::from_millis(120),
+        Duration::from_millis(400),
+    );
+    android
+        .start_pairing(
+            "127.0.0.1",
+            port,
+            DEFAULT_SAMPLE_RATE,
+            client_id,
+            "Heartbeat Phone",
+            saved_token,
+        )
+        .unwrap();
+
+    poll_until(&android, Duration::from_secs(2), |r| {
+        matches!(r, PairPollResult::Approved { .. })
+    });
+
+    // Exchange heartbeats & audio for > 250ms (more than 2x the 120ms reconnect threshold).
+    // Mac must reply ControlAck to each Heartbeat so Android stays Connected throughout.
+    let pcm = make_sine_pcm(1);
+    for _ in 0..8 {
+        assert_eq!(android.send_pcm16(&pcm).unwrap(), 1);
+        assert_eq!(android.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+        assert!(!android.is_reconnecting());
+        thread::sleep(Duration::from_millis(35));
+    }
+
+    assert!(android.stats().connected);
+    assert_eq!(mac.stats().state, ReceiverState::Connected as u32);
+    android.disconnect();
+}
+
+#[test]
+fn e2e_graceful_mac_stop_immediately_disconnects_android() {
+    let mac_id = [0x91u8; 16];
+    let client_id = [0x92u8; 16];
+    let saved_token = [0x93u8; 16];
+    let (mac, port) = MacReceiverGuard::start_ephemeral(mac_id);
+
+    unsafe {
+        let cid_c = CString::new(hex_encode_16(&client_id)).unwrap();
+        let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
+        let name_c = CString::new("Graceful Quit Phone").unwrap();
+        assert_eq!(
+            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            DROIDTOMAC_OK
+        );
+    }
+
+    let android = AndroidSenderEngine::new();
+    android
+        .start_pairing(
+            "127.0.0.1",
+            port,
+            DEFAULT_SAMPLE_RATE,
+            client_id,
+            "Graceful Quit Phone",
+            saved_token,
+        )
+        .unwrap();
+
+    poll_until(&android, Duration::from_secs(2), |r| {
+        matches!(r, PairPollResult::Approved { .. })
+    });
+
+    let pcm = make_sine_pcm(1);
+    for _ in 0..6 {
+        assert_eq!(android.send_pcm16(&pcm).unwrap(), 1);
+        thread::sleep(Duration::from_millis(8));
+    }
+    assert_eq!(mac.stats().state, ReceiverState::Connected as u32);
+
+    // Stop Mac receiver cleanly (same path as applicationWillTerminate / Stop Listening)
+    let stop_started = Instant::now();
+    unsafe {
+        assert_eq!(droidtomac_stop(mac.handle), DROIDTOMAC_OK);
+    }
+
+    // Android detects Mac's graceful Disconnect packet well under 200ms
+    let deadline = Instant::now() + Duration::from_millis(200);
+    let mut detected = false;
+    while Instant::now() < deadline {
+        match android.send_heartbeat() {
+            Err(SenderError::PeerDisconnected) => {
+                detected = true;
+                break;
+            }
+            Ok(_) => thread::sleep(Duration::from_millis(5)),
+            Err(other) => panic!("unexpected error after Mac stop: {other:?}"),
+        }
+    }
+    assert!(
+        detected,
+        "Android should detect graceful Mac stop within 200ms (elapsed={:?})",
+        stop_started.elapsed()
+    );
+    assert!(!android.stats().connected);
+    assert_eq!(
+        android.poll_pairing().unwrap(),
+        PairPollResult::PeerDisconnected
+    );
+}
+
+#[test]
+fn e2e_simulated_packet_blackout_recovers_and_times_out_cleanly() {
+    let mac_id = [0x94u8; 16];
+    let client_id = [0x95u8; 16];
+    let saved_token = [0x96u8; 16];
+    let (mac, mac_port) = MacReceiverGuard::start_ephemeral(mac_id);
+
+    unsafe {
+        let cid_c = CString::new(hex_encode_16(&client_id)).unwrap();
+        let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
+        let name_c = CString::new("Relay Phone").unwrap();
+        assert_eq!(
+            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            DROIDTOMAC_OK
+        );
+    }
+
+    // Minimal local UDP relay so we can simulate clean Wi-Fi packet blackouts between
+    // the real Android sender and real Mac receiver.
+    let relay_sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let relay_port = relay_sock.local_addr().unwrap().port();
+    relay_sock
+        .set_read_timeout(Some(Duration::from_millis(5)))
+        .unwrap();
+    let mac_addr: SocketAddr = format!("127.0.0.1:{mac_port}").parse().unwrap();
+    let relay_open = Arc::new(AtomicBool::new(true));
+    let relay_stop = Arc::new(AtomicBool::new(false));
+
+    let r_open = Arc::clone(&relay_open);
+    let r_stop = Arc::clone(&relay_stop);
+    let relay_thread = thread::spawn(move || {
+        let mut buf = [0u8; MAX_PACKET_SIZE];
+        let mut client_addr: Option<SocketAddr> = None;
+        while !r_stop.load(Ordering::Acquire) {
+            if let Ok((n, src)) = relay_sock.recv_from(&mut buf) {
+                if !r_open.load(Ordering::Acquire) {
+                    continue;
+                }
+                if src == mac_addr {
+                    if let Some(dst) = client_addr {
+                        let _ = relay_sock.send_to(&buf[..n], dst);
+                    }
+                } else {
+                    client_addr = Some(src);
+                    let _ = relay_sock.send_to(&buf[..n], mac_addr);
+                }
+            }
+        }
+    });
+
+    let android = AndroidSenderEngine::with_liveness_timeouts(
+        Duration::from_millis(120),
+        Duration::from_millis(350),
+    );
+    android
+        .start_pairing(
+            "127.0.0.1",
+            relay_port,
+            DEFAULT_SAMPLE_RATE,
+            client_id,
+            "Relay Phone",
+            saved_token,
+        )
+        .unwrap();
+
+    poll_until(&android, Duration::from_secs(2), |r| {
+        matches!(r, PairPollResult::Approved { .. })
+    });
+
+    let pcm = make_sine_pcm(1);
+    assert_eq!(android.send_pcm16(&pcm).unwrap(), 1);
+    assert_eq!(android.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+
+    // Phase 1: Drop packets long enough to enter Reconnecting (> 120ms), then restore relay -> recovers to Connected
+    relay_open.store(false, Ordering::Release);
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        android.send_heartbeat().unwrap(),
+        HeartbeatStatus::Reconnecting
+    );
+    assert!(android.is_reconnecting());
+
+    relay_open.store(true, Ordering::Release);
+    let recovery_deadline = Instant::now() + Duration::from_secs(2);
+    let mut recovered = false;
+    while Instant::now() < recovery_deadline {
+        if android.send_heartbeat().unwrap() == HeartbeatStatus::Connected {
+            recovered = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(recovered, "Android should recover from Reconnecting to Connected when ACKs resume");
+    assert!(!android.is_reconnecting());
+    assert_eq!(android.send_pcm16(&pcm).unwrap(), 1);
+
+    // Phase 2: Sustained packet blackout past disconnect timeout (350ms) -> cleanly stops with PeerDisconnected
+    relay_open.store(false, Ordering::Release);
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        android.send_heartbeat().unwrap(),
+        HeartbeatStatus::Reconnecting
+    );
+    thread::sleep(Duration::from_millis(240));
+    assert!(matches!(
+        android.send_heartbeat(),
+        Err(SenderError::PeerDisconnected)
+    ));
+    assert!(!android.stats().connected);
+    assert_eq!(
+        android.poll_pairing().unwrap(),
+        PairPollResult::PeerDisconnected
+    );
+
+    relay_stop.store(true, Ordering::Release);
+    let _ = relay_thread.join();
 }

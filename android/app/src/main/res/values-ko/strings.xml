@@ -15,6 +15,7 @@
     <string name="kicker_wifi_off">Wi-Fi 꺼짐</string>
     <string name="kicker_mac_needed">Mac 앱 필요</string>
     <string name="kicker_connecting">연결 중</string>
+    <string name="kicker_reconnecting">연결 끊김</string>
     <string name="kicker_live_fmt">LIVE · %1$s</string>
     <string name="kicker_muted_fmt">음소거 · %1$s</string>
     <string name="kicker_error">오류</string>
@@ -23,6 +24,7 @@
     <string name="headline_wifi_needed">Wi-Fi 필요</string>
     <string name="headline_waiting_for_mac">Mac 대기 중</string>
     <string name="headline_connecting">연결 중</string>
+    <string name="headline_reconnecting">재연결 중…</string>
     <string name="headline_on_air">전송 중</string>
     <string name="headline_muted">음소거</string>
     <string name="headline_error">오류</string>
@@ -76,9 +78,11 @@
     <string name="notification_text_streaming">실시간 마이크 수음 중</string>
     <string name="notification_text_muted">마이크 음소거됨</string>
     <string name="notification_text_connecting">Mac에 연결하는 중…</string>
+    <string name="notification_text_reconnecting">연결 끊김 · 재연결 중…</string>
     <string name="notification_badge_live">LIVE</string>
     <string name="notification_badge_muted">음소거</string>
     <string name="notification_badge_connecting">연결 중</string>
+    <string name="notification_badge_reconnecting">재연결 중…</string>
 
     <string name="language_dialog_title">언어</string>
     <string name="language_badge_system">자동</string>
@@ -101,6 +105,7 @@
     <string name="error_pairing_too_many_attempts">코드 입력 횟수를 초과했습니다</string>
     <string name="error_pairing_timed_out">연결 시간이 초과되었습니다</string>
     <string name="error_pairing_revoked">연결이 해제되었습니다</string>
+    <string name="error_mac_disconnected">Mac 연결이 끊어졌습니다</string>
     <string name="error_mic_open_failed">마이크를 열 수 없습니다.</string>
     <string name="error_mic_open_failed_fmt">마이크 열기 실패: %1$s</string>
     <string name="error_audio_read_fmt">마이크 읽기 오류 (%1$d)</string>

@@ -45,6 +45,14 @@ class StreamingNotificationTest {
             StreamingNotificationMode.MUTED,
             StreamingNotificationPolicy.modeFor(ConnectionState.CONNECTED, isMuted = true),
         )
+        assertEquals(
+            StreamingNotificationMode.RECONNECTING,
+            StreamingNotificationPolicy.modeFor(ConnectionState.RECONNECTING, isMuted = false),
+        )
+        assertEquals(
+            StreamingNotificationMode.RECONNECTING,
+            StreamingNotificationPolicy.modeFor(ConnectionState.RECONNECTING, isMuted = true),
+        )
     }
 
     @Test

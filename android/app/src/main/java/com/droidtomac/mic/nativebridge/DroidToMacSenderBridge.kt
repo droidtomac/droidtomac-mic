@@ -14,6 +14,10 @@ object NativeContract {
     const val ERR_NETWORK = -4
     const val ERR_INTERNAL = -5
     const val ERR_REVOKED = -6
+    const val ERR_PEER_DISCONNECTED = -7
+
+    const val HEARTBEAT_STATUS_CONNECTED = 0
+    const val HEARTBEAT_STATUS_RECONNECTING = 1
 
     const val PAIR_STATUS_WAITING = 0
     const val PAIR_STATUS_PIN_REQUIRED = 1
@@ -23,6 +27,7 @@ object NativeContract {
     const val PAIR_STATUS_REJECTED_TOO_MANY_ATTEMPTS = 5
     const val PAIR_STATUS_TIMED_OUT = 6
     const val PAIR_STATUS_REVOKED = 7
+    const val PAIR_STATUS_PEER_DISCONNECTED = 8
     const val PAIR_POLL_STRINGS_LEN = 2
 
     const val STATS_ARRAY_LEN = 5
@@ -42,6 +47,7 @@ object NativeContract {
         ERR_NETWORK -> "Network error (DNS resolve, UDP bind, or send failed)"
         ERR_INTERNAL -> "Internal JNI error"
         ERR_REVOKED -> "Device trust was revoked by Mac"
+        ERR_PEER_DISCONNECTED -> "Mac disconnected"
         else -> if (code >= 0) "OK" else "Native error ($code)"
     }
 }

@@ -60,6 +60,19 @@
             android:visibility="gone" />
 
         <TextView
+            android:id="@+id/notif_badge_reconnecting"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.06"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="@string/notification_badge_reconnecting"
+            android:textColor="@color/notif_pill_unmute_text"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="5dp"

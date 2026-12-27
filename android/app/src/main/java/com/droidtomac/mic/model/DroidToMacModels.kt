@@ -13,6 +13,7 @@ enum class ConnectionState {
     PAIRING_PIN_REQUIRED,
     CONNECTING,
     CONNECTED,
+    RECONNECTING,
     ERROR,
 }
 
@@ -30,6 +31,7 @@ sealed class StreamingError {
     data object PairingTooManyAttempts : StreamingError()
     data object PairingTimedOut : StreamingError()
     data object PairingRevoked : StreamingError()
+    data object MacDisconnected : StreamingError()
     data class MicrophoneInitFailed(val detail: String?) : StreamingError()
     data class AudioCaptureReadError(val errorCode: Int) : StreamingError()
     data class AudioCaptureFailed(val detail: String?) : StreamingError()
@@ -127,6 +129,7 @@ data class StreamingSnapshot(
 
     val isStreamingOrConnecting: Boolean
         get() = connectionState == ConnectionState.CONNECTED ||
+            connectionState == ConnectionState.RECONNECTING ||
             connectionState == ConnectionState.CONNECTING ||
             isPairing
 

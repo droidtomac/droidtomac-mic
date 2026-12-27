@@ -42,6 +42,9 @@ object StreamingErrorFormatter {
         StreamingError.PairingRevoked ->
             context.getString(R.string.error_pairing_revoked)
 
+        StreamingError.MacDisconnected ->
+            context.getString(R.string.error_mac_disconnected)
+
         is StreamingError.MicrophoneInitFailed ->
             if (!error.detail.isNullOrBlank()) {
                 context.getString(R.string.error_mic_open_failed_fmt, error.detail)
@@ -67,6 +70,7 @@ object StreamingErrorFormatter {
         NativeContract.ERR_NETWORK -> context.getString(R.string.error_native_network)
         NativeContract.ERR_INTERNAL -> context.getString(R.string.error_native_internal)
         NativeContract.ERR_REVOKED -> context.getString(R.string.error_pairing_revoked)
+        NativeContract.ERR_PEER_DISCONNECTED -> context.getString(R.string.error_mac_disconnected)
         else -> context.getString(R.string.error_native_unknown_fmt, code)
     }
 }

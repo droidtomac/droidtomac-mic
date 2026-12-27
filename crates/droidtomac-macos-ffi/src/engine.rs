@@ -11,8 +11,8 @@ use droidtomac_core::{
 };
 use droidtomac_protocol::{
     decode_packet, encode_control, PacketHeader, PacketType, PairPinSubmitPayload,
-    PairRequestPayload, DEFAULT_SAMPLE_RATE, HEADER_SIZE, MAX_PACKET_SIZE, MAX_PCM16_SAMPLES,
-    PAIR_ID_LEN, PAIR_TOKEN_LEN,
+    PairRequestPayload, DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE, HEADER_SIZE, MAX_PACKET_SIZE,
+    MAX_PCM16_SAMPLES, PAIR_ID_LEN, PAIR_TOKEN_LEN,
 };
 use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
@@ -614,10 +614,51 @@ fn run_udp_receiver_loop(
         }
     }
 
+    // Best-effort graceful Disconnect notification to the active Android client
+    // before closing the UDP socket so intentional Mac stop/quit is detected immediately.
+    let disconnect_target = match (active_peer_addr, active_session_id) {
+        (Some(addr), Some(sid)) if sid != 0 => Some((addr, sid)),
+        _ => trust
+            .lock()
+            .ok()
+            .and_then(|guard| guard.active_session_endpoint()),
+    };
+    if let Some((peer_addr, session_id)) = disconnect_target {
+        send_graceful_disconnect(&socket, peer_addr, session_id, &mut ack_buf);
+    }
+    if let Ok(mut guard) = trust.lock() {
+        guard.cancel_pair_request(None);
+    }
+
     telemetry.connected.store(false, Ordering::Release);
     telemetry
         .input_sample_rate
         .store(DEFAULT_SAMPLE_RATE, Ordering::Relaxed);
+}
+
+fn send_graceful_disconnect(
+    socket: &UdpSocket,
+    peer_addr: SocketAddr,
+    session_id: u32,
+    buf: &mut [u8; HEADER_SIZE],
+) {
+    let header = PacketHeader::control(
+        PacketType::Disconnect,
+        session_id,
+        0,
+        0,
+        DEFAULT_SAMPLE_RATE,
+        DEFAULT_CHANNELS,
+        false,
+    );
+    if let Ok(len) = encode_control(&header, buf) {
+        for attempt in 0..3 {
+            let _ = socket.send_to(&buf[..len], peer_addr);
+            if attempt < 2 {
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
 }
 
 fn disconnect_to_listening(

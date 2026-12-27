@@ -86,8 +86,10 @@ object DroidToMacNative {
     external fun nativeSendPcm16(handle: Long, pcm: ShortArray, sampleCount: Int): Int
 
     /**
-     * Transmit a Heartbeat control packet (e.g., every 500 ms if audio capture is paused).
-     * @return 0 on success, negative error code on failure.
+     * Transmit a Heartbeat control packet, drain incoming control packets (ControlAck, Disconnect,
+     * PairApproved, PairRejected), and evaluate peer liveness.
+     * @return HEARTBEAT_STATUS_CONNECTED (0), HEARTBEAT_STATUS_RECONNECTING (1),
+     *         ERR_REVOKED (-6), ERR_PEER_DISCONNECTED (-7), or negative error code.
      */
     external fun nativeSendHeartbeat(handle: Long): Int
 

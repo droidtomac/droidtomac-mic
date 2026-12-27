@@ -152,6 +152,33 @@ object DroidToMacStateRepository {
         }
     }
 
+    fun setReconnecting() {
+        _state.update { current ->
+            if (current.connectionState != ConnectionState.CONNECTED) {
+                current
+            } else {
+                current.copy(
+                    connectionState = ConnectionState.RECONNECTING,
+                    rms = 0f,
+                    peak = 0f,
+                )
+            }
+        }
+    }
+
+    fun setReconnected() {
+        _state.update { current ->
+            if (current.connectionState != ConnectionState.RECONNECTING) {
+                current
+            } else {
+                current.copy(
+                    connectionState = ConnectionState.CONNECTED,
+                    error = null,
+                )
+            }
+        }
+    }
+
     fun setMuted(muted: Boolean) {
         _state.update { current ->
             current.copy(

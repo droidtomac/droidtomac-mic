@@ -32,8 +32,8 @@ All multi-byte integers and PCM16 samples are encoded in **little-endian** byte 
 |-------|-------------------|------------------|--------------|-------------|
 | `1`   | `Audio`           | Android → Mac    | `2 * N`      | PCM16LE audio frame (requires authorized session) |
 | `2`   | `Heartbeat`       | Android → Mac    | `0`          | Keepalive (requires authorized session) |
-| `3`   | `ControlAck`      | Mac → Android    | `0`          | Receiver acknowledgement to `Heartbeat` |
-| `4`   | `Disconnect`      | Android → Mac    | `0`          | Graceful session teardown (requires authorized session) |
+| `3`   | `ControlAck`      | Mac → Android    | `0`          | Receiver liveness acknowledgement to `Heartbeat` (echoes `session_id`) |
+| `4`   | `Disconnect`      | Android ↔ Mac    | `0`          | Bidirectional graceful session teardown (must match active `session_id`) |
 | `5`   | `PairRequest`     | Android → Mac    | `33..=97`    | First-time pairing or trusted-token fast reconnect request |
 | `6`   | `PairPinRequired` | Mac → Android    | `17`         | Untrusted client must enter the 4-digit PIN displayed on Mac |
 | `7`   | `PairPinSubmit`   | Android → Mac    | `20`         | Client submits the 4-digit ASCII PIN code |
@@ -126,6 +126,10 @@ All pairing packets have `frame_samples = 0` in the 32-byte header.
 
 4. **Mute, Heartbeat, Timeout, Disconnect & Revocation:**
    - **Mute:** When muted on Android, the sender continues sending zeroed `Audio` packets with `FLAG_MUTED` (or periodic `Heartbeat` packets) so the session stays alive.
-   - **Heartbeat & Timeout:** Mac responds to authorized `Heartbeat` packets with `ControlAck`. If no authorized packet arrives for **2.5 seconds** once streaming has started, Mac clears the active session, transitions to `Listening`, and fades audio output smoothly to silence.
-   - **Graceful Disconnect:** Android sends `Disconnect` (twice for UDP reliability). Mac honors it only from the authorized peer + `session_id`, transitioning immediately to `Listening`.
+   - **Bidirectional Heartbeat & Liveness:** Android sends periodic `Heartbeat` packets (~500 ms) while streaming, and Mac immediately replies with `ControlAck` (matching `session_id`) on the same UDP socket (zero heap allocations).
+     - **Mac side:** If no authorized packet arrives for **2.5 seconds** once streaming has started, Mac clears the active session, transitions to `Listening`, and fades audio output smoothly to silence.
+     - **Android side:** Android tracks the last received `ControlAck` timestamp (seeded on `PairApproved`). If no `ControlAck` arrives for **4.0 seconds**, Android enters `Reconnecting` (pausing audio frames while continuing lightweight `Heartbeat` + trusted `PairRequest` probes every 1 s so brief Wi-Fi drops or Mac inactivity resets auto-recover seamlessly). If still unreachable at **20.0 seconds** total silence, Android cleanly stops streaming with `Mac disconnected`.
+   - **Bidirectional Graceful Disconnect:**
+     - **Android → Mac:** Android sends `Disconnect` (twice for UDP reliability). Mac honors it only from the authorized peer + `session_id`, transitioning immediately to `Listening`.
+     - **Mac → Android:** When the Mac receiver stops cleanly (Stop Listening or app quit), Mac sends best-effort `Disconnect` packets (3 quick UDP packets carrying the active `session_id`) to the active Android client before closing the socket. Android drains control packets non-blockingly (~100 ms cadence during audio + on heartbeat) and stops cleanly within < 200 ms.
    - **Mid-Stream Revocation:** Removing a trusted device on Mac immediately invalidates its active session (if streaming), sends `PairRejected(Revoked)` to Android, and fades audio to silence. Android detects `PairRejected(Revoked)` on heartbeat/poll and disconnects cleanly.
