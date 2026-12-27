@@ -1,99 +1,118 @@
-# DroidToMac Mic
+<p align="center">
+  <strong>English</strong> · <a href="docs/i18n/README.ko.md">한국어</a> · <a href="docs/i18n/README.ja.md">日本語</a> · <a href="docs/i18n/README.zh-CN.md">简体中文</a>
+</p>
 
-Low-latency wireless Android-to-macOS external microphone powered by a shared Rust audio core, a native Swift menu bar app (Intel + Apple Silicon Universal Binary), and a zero-GC Kotlin Foreground Service Android app.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg" />
+    <img src="assets/logo-light.svg" alt="DroidToMac Mic" width="440" />
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/KimSungBeen/droidtomac-mic/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KimSungBeen/droidtomac-mic/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://github.com/KimSungBeen/droidtomac-mic/releases"><img src="https://img.shields.io/github/v/release/KimSungBeen/droidtomac-mic?include_prereleases&style=flat-square&label=Release" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Rust-1.88%2B-111827?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.88+" />
+  <img src="https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS Intel + Apple Silicon" />
+  <img src="https://img.shields.io/badge/Android-arm64--v8a%20%7C%2016KB-111827?style=flat-square&logo=android&logoColor=3DDC84" alt="Android arm64-v8a 16KB" />
+</p>
+
+**DroidToMac Mic** turns your Android phone into a low-latency wireless microphone for your Mac over local Wi-Fi—powered by a shared zero-allocation Rust audio core, a native Swift menu bar app (Intel + Apple Silicon Universal Binary), and a zero-GC Kotlin Foreground Service Android app.
+
+## Highlights
+
+- **Intel + Apple Silicon Universal Binary (`x86_64` + `arm64`):** Single native `DroidToMac Mic.app` bundle for macOS 13.0+ with zero third-party dylib dependencies.
+- **Zero-Allocation Rust Audio Core:** Lock-free SPSC ring buffer (`rtrb`), adaptive jitter buffer (20–80 ms) with packet reordering and smooth PLC, EMA + PI clock drift compensation with cubic Hermite resampling, click-free 5 ms gain/mute ramps, and soft clipping.
+- **4-Digit PIN Trusted Pairing & Strict Packet Gate:** AirPlay-style first-time 4-digit PIN verification (60 s TTL, 5 attempts max, constant-time check), 128-bit persistent reconnect token, and strict per-packet `(source IP, session_id)` authorization in Rust before audio reaches CoreAudio.
+- **Instant Disconnect & Auto-Reconnect:** Bidirectional `Heartbeat`/`ControlAck` liveness monitoring, graceful `Disconnect` teardown (< 200 ms), automatic transient Wi-Fi drop recovery, and mid-stream revocation.
+- **Modern Android Support (API 26–36):** `arm64-v8a` JNI library with verified **16 KB ELF page-size alignment** (`0x4000`) and `zipalign -P 16` for Android 14–17 devices, persistent Foreground Service notification, and Android 16+ Live Updates / Samsung Now Bar support.
+- **Bilingual Native UI:** Full English and Korean (`en` / `ko`) localization on both macOS and Android, plus real-time setup readiness checks.
 
 ## Architecture
 
-```text
-Android (Galaxy / arm64-v8a)                         macOS (x86_64 + arm64 Universal)
-┌────────────────────────────────────┐               ┌──────────────────────────────────────────────┐
-│ Kotlin UI + Foreground Service     │               │ Swift Menu Bar App (DroidToMac Mic.app)      │
-│  • NsdManager (_droidtomac._udp.)  │   mDNS/UDP    │  • Bonjour (_droidtomac._udp.)               │
-│  • AudioRecord 48kHz Mono PCM16    │ ────────────► │  • Live Level Meter, Mute, Gain, Stats       │
-│  • Zero-GC capture loop (10 ms)    │  (PCM16LE)    │  • BlackHole 2ch device guard                │
-├────────────────────────────────────┤               ├──────────────────────────────────────────────┤
-│ crates/droidtomac-android-ffi (.so)│               │ crates/droidtomac-macos-ffi (.a + C-ABI)     │
-└─────────────────┬──────────────────┘               └──────────────────────┬───────────────────────┘
-                  │                                                         │
-                  ▼                                                         ▼
-        ┌──────────────────────────────────────────────────────────────────────────┐
-        │ Shared Rust Workspace: crates/droidtomac-protocol + crates/droidtomac-core│
-        │  • 32-byte "DTMM" UDP header (MTU <= 1200 B, zero-alloc encode/decode)   │
-        │  • Lock-free SPSC ring buffer (rtrb)                                     │
-        │  • Adaptive jitter buffer (20–80 ms), packet reordering, smooth PLC      │
-        │  • EMA + PI clock drift compensation & cubic Hermite resampling          │
-        │  • Click-free 5 ms gain/mute ramp, soft clipper, atomic RMS/Peak meter   │
-        └──────────────────────────────────────────────────────────────────────────┘
-                                                                            │
-                                                                            ▼
-                                                                 BlackHole 2ch Driver
-                                                         (Select as Mic in macOS / Zoom / Meet)
+```mermaid
+flowchart LR
+    A["Android App (Kotlin + Foreground Service)<br/>NsdManager (_droidtomac._udp.) · AudioRecord 48 kHz PCM16"] --> B["droidtomac-android-ffi (.so)<br/>16 KB Aligned JNI · Zero-GC 10 ms Framing"]
+    B -->|"Local Wi-Fi UDP (DTMM v1)<br/>4-Digit PIN + Session Gate"| C["droidtomac-macos-ffi (.a)<br/>Adaptive Jitter · PLC · Drift Resampler · DSP"]
+    C --> D["macOS Menu Bar App (Swift/SwiftUI)<br/>Universal Binary (x86_64 + arm64) · Bonjour"]
+    C -->|"CoreAudio HAL<br/>(Strict BlackHole Guard)"| E["BlackHole 2ch Driver<br/>Virtual Input for Zoom / Meet / OBS / macOS"]
 ```
-
-### Repository Layout
-
-- `crates/droidtomac-protocol/` — Zero-allocation binary UDP packet encoder/decoder (`"DTMM"` v1, 48 kHz mono PCM16LE, 480-sample / 10 ms frames). See [docs/PROTOCOL.md](docs/PROTOCOL.md).
-- `crates/droidtomac-core/` — Lock-free ring buffer, adaptive jitter buffer + PLC, clock drift controller + Hermite resampler, and DSP/metering utilities.
-- `crates/droidtomac-macos-ffi/` — macOS `staticlib` C-FFI (`include/droidtomac_macos.h`, `include/module.modulemap`) with `cpal` CoreAudio output strictly targeting `BlackHole 2ch` by default (never silently falling back to built-in speakers).
-- `crates/droidtomac-android-ffi/` — Android `cdylib` JNI bindings (`com.droidtomac.mic.nativebridge.DroidToMacNative`). See [docs/JNI_CONTRACT.md](docs/JNI_CONTRACT.md).
-- `macos/` — Native Swift/SwiftUI macOS menu bar app (`NSStatusItem` + popover, Bonjour advertising, gain/mute controls, live stats).
-- `android/` — Kotlin Android app with microphone Foreground Service, partial WakeLock, `NsdManager` auto-discovery, manual `host:port` override, and live RMS/Peak meter.
-- `scripts/` — Reproducible build scripts for macOS (`build-macos.sh`) and Android (`build-android.sh`).
 
 ## Requirements
 
-- **macOS:** macOS 13.0+ (Intel `x86_64` or Apple Silicon `arm64`), [BlackHole 2ch](https://existential.audio/blackhole/) installed at `/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver`.
-- **Android:** Android 8.0+ (API 26+), `arm64-v8a` device on the same Wi-Fi network as the Mac.
-- **Build Toolchain:**
-  - Rust (`rustc`, `cargo`, `rustup`) with targets `x86_64-apple-darwin`, `aarch64-apple-darwin`, and `aarch64-linux-android`
-  - Xcode Command Line Tools (`swiftc`, `lipo`, `codesign`)
-  - OpenJDK 21 (`JAVA_HOME`) and Android SDK + NDK 27 (`ANDROID_HOME`)
+- **macOS:** macOS 13.0+ (Intel `x86_64` or Apple Silicon `arm64`) and [BlackHole 2ch](https://existential.audio/blackhole/) installed at `/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver`.
+- **Android:** Android 8.0+ (API 26+), `arm64-v8a` device on the same local Wi-Fi network as your Mac.
 
-## Build & Test
+## Quick Start
 
-### 1. Run Rust Workspace Tests & Lints
+### 1. Install BlackHole 2ch on macOS
 
 ```sh
-cargo test --workspace
+brew install blackhole-2ch
+```
+
+*(Alternatively, download the official installer from [existential.audio/blackhole](https://existential.audio/blackhole/).)*
+
+### 2. Install & Launch the macOS App
+
+1. Download `DroidToMac-Mic-<version>-macOS-Universal.zip` from [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases), unzip it, and move `DroidToMac Mic.app` to `/Applications/`.
+2. **Gatekeeper note (ad-hoc signed builds):** If macOS reports that the app cannot be verified because it is not notarized with a paid Apple Developer ID, clear the quarantine attribute once:
+   ```sh
+   xattr -cr "/Applications/DroidToMac Mic.app"
+   ```
+3. Launch **DroidToMac Mic** from `/Applications/` and confirm the menu bar popover shows **BlackHole 2ch** ready and listening (`_droidtomac._udp.`).
+
+### 3. Install the Android App & Pair with 4-Digit PIN
+
+1. Download `DroidToMac-Mic-<version>-android-arm64-v8a.apk` from [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases) and install it on your phone (or via `adb install -r`).
+2. Open **DroidToMac Mic** on Android, grant microphone (and notification) permissions, and select your discovered Mac (or enter its LAN `IP:port`).
+3. Tap **Start Mic**. On first connection, your Mac displays a **4-digit PIN**—enter it on Android to establish trust. Future connections reconnect automatically with zero PIN prompt.
+4. Select **BlackHole 2ch** as your microphone in **System Settings → Sound → Input** (or directly inside Zoom, Google Meet, Discord, OBS, etc.).
+
+## Security & Privacy
+
+- **100% Local LAN:** Audio and control packets never leave your local Wi-Fi network. Zero cloud servers, zero accounts, zero analytics or telemetry.
+- **Trusted Session Gate:** Every audio packet must match an authorized `(IP, session_id)` established via 4-digit PIN or persisted 128-bit `auth_token`. Note that LAN UDP audio is **not** TLS/DTLS encrypted; use on trusted local networks only. See [SECURITY.md](SECURITY.md) for the full security model.
+- **BlackHole 2ch Licensing:** BlackHole 2ch is a separate third-party virtual audio driver licensed under **GPL-3.0**. DroidToMac Mic does **not** bundle, link against, or redistribute BlackHole—it only routes audio through standard macOS CoreAudio APIs to a user-installed BlackHole device.
+
+## Repository Layout
+
+- [`crates/droidtomac-protocol/`](crates/droidtomac-protocol/) — Zero-allocation binary UDP packet & pairing codecs (`"DTMM"` v1). Spec: [docs/PROTOCOL.md](docs/PROTOCOL.md).
+- [`crates/droidtomac-core/`](crates/droidtomac-core/) — Lock-free ring buffer, adaptive jitter buffer + PLC, clock drift controller + Hermite resampler, and DSP/metering.
+- [`crates/droidtomac-macos-ffi/`](crates/droidtomac-macos-ffi/) — macOS C-ABI `staticlib` ([include/droidtomac_macos.h](include/droidtomac_macos.h)) with strict `BlackHole 2ch` CoreAudio routing.
+- [`crates/droidtomac-android-ffi/`](crates/droidtomac-android-ffi/) — Android JNI `cdylib` (`com.droidtomac.mic.nativebridge.DroidToMacNative`). Spec: [docs/JNI_CONTRACT.md](docs/JNI_CONTRACT.md).
+- [`macos/`](macos/) — Native Swift/SwiftUI menu bar app, Bonjour advertiser, setup readiness monitor, and `en`/`ko` resources.
+- [`android/`](android/) — Kotlin Android app, Foreground Service, `NsdManager` discovery, PIN pairing UI, and JVM unit tests.
+- [`scripts/`](scripts/) — Reproducible build & verification scripts (`build-macos.sh`, `build-android.sh`, `generate-icons.sh`).
+
+## Building from Source
+
+### Toolchains
+- **Rust 1.88+** with targets `x86_64-apple-darwin`, `aarch64-apple-darwin`, and `aarch64-linux-android`
+- **macOS:** Xcode Command Line Tools (`swiftc`, `lipo`, `otool`, `codesign`)
+- **Android (macOS or Linux):** OpenJDK 21, Android SDK (`compileSdk = 36`), NDK `27.0.12077973`, Build-Tools 35/36
+- **Linux Rust tests/lints:** `sudo apt-get install -y libasound2-dev pkg-config`
+
+### Commands
+
+```sh
+# 1. Rust formatting, lints, and tests (works with BlackHole 2ch or headlessly via test null sink)
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-```
+cargo test --workspace
 
-### 2. Build macOS App (Universal Binary)
-
-```sh
+# 2. macOS Universal Binary (works identically on Intel and Apple Silicon Macs)
 ./scripts/build-macos.sh
+
+# 3. Android arm64-v8a APK + JVM unit tests + 16 KB alignment verification (macOS or Linux)
+./scripts/build-android.sh            # Debug APK
+./scripts/build-android.sh --release  # Release APK (signed when ANDROID_KEYSTORE_* env vars are set)
 ```
 
-Produces `dist/DroidToMac Mic.app` containing a Universal (`x86_64` + `arm64`) binary, ad-hoc signed and ready to launch. You can also run its built-in headless smoke test:
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/RELEASING.md](docs/RELEASING.md) for contributor guidelines and release workflows.
 
-```sh
-"./dist/DroidToMac Mic.app/Contents/MacOS/DroidToMacMic" --smoke-test
-```
+## License
 
-### 3. Build Android APK (`arm64-v8a`)
-
-```sh
-./scripts/build-android.sh
-```
-
-Cross-compiles `libdroidtomac_android_ffi.so`, stages it into `android/app/src/main/jniLibs/arm64-v8a/`, runs `:app:testDebugUnitTest`, and produces `dist/droidtomac-mic-android-arm64-v8a-debug.apk`.
-
-## Quickstart
-
-1. **Install BlackHole 2ch on your Mac** (if not already installed):
-   ```sh
-   brew install blackhole-2ch
-   ```
-2. **Launch the macOS receiver:**
-   ```sh
-   open "dist/DroidToMac Mic.app"
-   ```
-   Click the microphone icon in the macOS menu bar and confirm it is **Standby** / **Listening** (advertising `_droidtomac._udp.` over Bonjour) with output routed to **BlackHole 2ch**.
-3. **Install and launch the Android app:**
-   ```sh
-   adb install -r dist/droidtomac-mic-android-arm64-v8a-debug.apk
-   ```
-   Open **DroidToMac Mic** on your phone, grant microphone (and notification) permissions, tap your discovered Mac (or enter `IP:port` shown in the Mac menu bar), and tap **Start Mic**.
-4. **Select BlackHole 2ch as your microphone on macOS:**
-   - Open **System Settings → Sound → Input** and choose **BlackHole 2ch** (or select **BlackHole 2ch** directly as the microphone in Zoom, Discord, Google Meet, OBS, etc.).
-   - Speak into your Android phone and verify the live level meter moves on both Android and the Mac menu bar popover.
+Licensed under the [MIT License](LICENSE). Copyright (c) 2026 KimSungBeen.

@@ -1,0 +1,46 @@
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      rust-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # Audio backend & JNI major upgrades require manual FFI/audio testing across macOS and Android.
+      - dependency-name: "cpal"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "jni"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      android-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # AGP and Kotlin major bumps must be coordinated with Gradle wrapper and compileSdk/NDK versions.
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.jetbrains.kotlin.*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      github-actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"

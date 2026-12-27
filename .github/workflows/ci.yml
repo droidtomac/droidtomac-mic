@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust Lint & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ALSA development libraries (required by cpal on Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace tests (including headless pairing E2E)
+        run: cargo test --workspace
+
+  android:
+    name: Android arm64-v8a Build & JVM Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27, API 36 platform, and Build-Tools 36
+        run: |
+          sdkmanager --install \
+            "ndk;27.0.12077973" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      - name: Install Rust toolchain (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache Gradle artifacts
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Build Android JNI .so, run JVM unit tests, and verify 16KB alignment
+        run: ./scripts/build-android.sh
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidtomac-mic-android-arm64-v8a-debug
+          path: dist/droidtomac-mic-android-arm64-v8a-debug.apk
+          retention-days: 7
+
+  macos:
+    name: macOS Universal Binary (Intel + Apple Silicon)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (x86_64 + aarch64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build & verify macOS Universal Binary (x86_64 + arm64)
+        run: ./scripts/build-macos.sh
+
+      - name: Run macOS FFI tests
+        run: cargo test -p droidtomac-macos-ffi
+
+      - name: Package zipped Universal .app artifact
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            "dist/DroidToMac Mic.app" \
+            "dist/DroidToMac-Mic-macOS-Universal.zip"
+
+      - name: Upload macOS Universal Binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidtomac-mic-macos-universal
+          path: dist/DroidToMac-Mic-macOS-Universal.zip
+          retention-days: 7

@@ -1,0 +1,79 @@
+name: Bug Report
+description: Report a crash, audio issue, discovery/pairing bug, or build failure
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the bug and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Launch DroidToMac Mic on macOS...
+        2. Open DroidToMac Mic on Android...
+        3. Tap Start Mic...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: macos_arch
+    attributes:
+      label: Mac Architecture
+      options:
+        - Apple Silicon (arm64 / M1–M4)
+        - Intel (x86_64)
+        - N/A (Android-only / build issue)
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version
+      placeholder: "e.g., macOS 15.3"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: blackhole_status
+    attributes:
+      label: BlackHole 2ch Status
+      options:
+        - Installed and selected as macOS Input
+        - Installed, not default Input
+        - Not installed
+        - Unsure
+    validations:
+      required: true
+
+  - type: input
+    id: android_device
+    attributes:
+      label: Android Device & OS Version
+      placeholder: "e.g., Pixel 9 (Android 15) / Galaxy S25 (Android 16)"
+    validations:
+      required: false
+
+  - type: input
+    id: app_version
+    attributes:
+      label: DroidToMac Mic Version
+      placeholder: "e.g., v0.1.0 or commit SHA"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Please remove any personal IP addresses or local paths before pasting.
+      render: text
+    validations:
+      required: false

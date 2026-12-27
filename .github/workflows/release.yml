@@ -1,0 +1,270 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.1.0; creates a draft release when triggered manually)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Resolve Release Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      is_draft: ${{ steps.resolve.outputs.is_draft }}
+    steps:
+      - name: Determine release tag
+        id: resolve
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "is_draft=false" >> "$GITHUB_OUTPUT"
+          else
+            TAG_VAL="${{ inputs.tag }}"
+            if [[ -z "${TAG_VAL}" ]]; then
+              TAG_VAL="v0.1.0-manual-${GITHUB_RUN_NUMBER}"
+            fi
+            echo "tag=${TAG_VAL}" >> "$GITHUB_OUTPUT"
+            echo "is_draft=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-macos:
+    name: Build macOS Universal Binary (x86_64 + arm64)
+    needs: prepare
+    runs-on: macos-15
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (x86_64 + aarch64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Configure optional Developer ID signing certificate
+        id: signing
+        env:
+          APPLE_CERTIFICATE_P12_B64: ${{ secrets.APPLE_CERTIFICATE_P12_B64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          if [[ -n "${APPLE_CERTIFICATE_P12_B64}" && -n "${APPLE_CERTIFICATE_PASSWORD}" && -n "${APPLE_SIGNING_IDENTITY}" ]]; then
+            KEYCHAIN_PATH="${RUNNER_TEMP}/build-signing.keychain-db"
+            KEYCHAIN_PASS="$(openssl rand -base64 24)"
+            CERT_PATH="${RUNNER_TEMP}/developer-id.p12"
+            printf '%s' "${APPLE_CERTIFICATE_P12_B64}" | base64 --decode > "${CERT_PATH}"
+
+            security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+            security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+            security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+            security import "${CERT_PATH}" -P "${APPLE_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+            security list-keychain -d user -s "${KEYCHAIN_PATH}"
+            security set-key-partition-list -S apple-tool:,apple: -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+            rm -f "${CERT_PATH}"
+
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "CODESIGN_IDENTITY=${APPLE_SIGNING_IDENTITY}" >> "$GITHUB_ENV"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### macOS Signing Status: Ad-Hoc Signed"
+              echo "Developer ID secrets (\`APPLE_CERTIFICATE_P12_B64\`, \`APPLE_CERTIFICATE_PASSWORD\`, \`APPLE_SIGNING_IDENTITY\`) are not configured. Building an ad-hoc signed Universal Binary; users should run \`xattr -cr \"/Applications/DroidToMac Mic.app\"\` after unzipping."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build & verify macOS Universal Binary
+        run: ./scripts/build-macos.sh
+
+      - name: Package & optionally notarize macOS archive
+        env:
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_APP_PASSWORD: ${{ secrets.APPLE_NOTARY_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p release-artifacts
+          ZIP_NAME="DroidToMac-Mic-${RELEASE_TAG}-macOS-Universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent \
+            "dist/DroidToMac Mic.app" \
+            "release-artifacts/${ZIP_NAME}"
+
+          if [[ "${{ steps.signing.outputs.signed }}" == "true" && -n "${APPLE_NOTARY_APPLE_ID}" && -n "${APPLE_NOTARY_APP_PASSWORD}" && -n "${APPLE_TEAM_ID}" ]]; then
+            xcrun notarytool submit "release-artifacts/${ZIP_NAME}" \
+              --apple-id "${APPLE_NOTARY_APPLE_ID}" \
+              --password "${APPLE_NOTARY_APP_PASSWORD}" \
+              --team-id "${APPLE_TEAM_ID}" \
+              --wait
+            xcrun stapler staple "dist/DroidToMac Mic.app"
+            rm -f "release-artifacts/${ZIP_NAME}"
+            ditto -c -k --sequesterRsrc --keepParent \
+              "dist/DroidToMac Mic.app" \
+              "release-artifacts/${ZIP_NAME}"
+            echo "### macOS Notarization: Succeeded & Stapled" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
+            echo "### macOS Notarization: Skipped (notary secrets not set)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          (cd release-artifacts && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
+
+      - name: Upload macOS release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release-artifacts/*
+          retention-days: 7
+
+  build-android:
+    name: Build Android arm64-v8a APK (16KB Aligned)
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27, API 36 platform, and Build-Tools 36
+        run: |
+          sdkmanager --install \
+            "ndk;27.0.12077973" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      - name: Install Rust toolchain (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache Gradle artifacts
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Configure optional Android release keystore
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "${ANDROID_KEYSTORE_B64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/release.keystore"
+            printf '%s' "${ANDROID_KEYSTORE_B64}" | base64 --decode > "${KEYSTORE_FILE}"
+            echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Android Signing Status: Unsigned Release APK"
+              echo "Android release keystore secrets (\`ANDROID_KEYSTORE_B64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) are not configured. Building an unsigned release APK; see \`docs/RELEASING.md\` to configure production APK signing."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build Android arm64-v8a release APK & verify 16KB alignment
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./scripts/build-android.sh --release
+
+      - name: Stage Android release artifact & checksum
+        run: |
+          mkdir -p release-artifacts
+          if [[ "${{ steps.keystore.outputs.signed }}" == "true" ]]; then
+            SRC_APK="dist/droidtomac-mic-android-arm64-v8a-release.apk"
+            OUT_NAME="DroidToMac-Mic-${RELEASE_TAG}-android-arm64-v8a.apk"
+          else
+            SRC_APK="dist/droidtomac-mic-android-arm64-v8a-release-unsigned.apk"
+            OUT_NAME="DroidToMac-Mic-${RELEASE_TAG}-android-arm64-v8a-unsigned.apk"
+          fi
+          cp -f "${SRC_APK}" "release-artifacts/${OUT_NAME}"
+          (cd release-artifacts && sha256sum "${OUT_NAME}" > "${OUT_NAME}.sha256")
+
+      - name: Upload Android release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-artifacts/*
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, build-macos, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Generate combined SHA256SUMS.txt
+        run: |
+          cd dist-release
+          cat *.sha256 | sort > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Generate SLSA Build Provenance attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist-release/*.zip
+            dist-release/*.apk
+            dist-release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: DroidToMac Mic ${{ needs.prepare.outputs.tag }}
+          draft: ${{ needs.prepare.outputs.is_draft == 'true' }}
+          generate_release_notes: true
+          body: |
+            ## Installation
+
+            1. **macOS (Intel & Apple Silicon Universal Binary):**
+               - Install [BlackHole 2ch](https://existential.audio/blackhole/) (`brew install blackhole-2ch`).
+               - Download and unzip `DroidToMac-Mic-${{ needs.prepare.outputs.tag }}-macOS-Universal.zip` and move `DroidToMac Mic.app` to `/Applications/`.
+               - For ad-hoc signed builds, clear the macOS quarantine attribute once before launching:
+                 ```sh
+                 xattr -cr "/Applications/DroidToMac Mic.app"
+                 ```
+            2. **Android (`arm64-v8a`, 16 KB page-size aligned):**
+               - Install the attached `.apk` on your Android 8.0+ (API 26+) device and pair using the 4-digit PIN displayed on your Mac.
+
+            Verify downloads against `SHA256SUMS.txt` or GitHub Artifact Attestations.
+          files: |
+            dist-release/*.zip
+            dist-release/*.apk
+            dist-release/SHA256SUMS.txt
