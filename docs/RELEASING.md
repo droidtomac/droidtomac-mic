@@ -1,6 +1,6 @@
 # Release Process
 
-This document describes how to cut a versioned release of **DroidToMac Mic** (`KimSungBeen/droidtomac-mic`).
+This document describes how to cut a versioned release of **DroidToMac Mic** (`droidtomac/droidtomac-mic`).
 
 ## 1. Version Bump Checklist
 

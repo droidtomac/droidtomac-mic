@@ -12,7 +12,7 @@ Security updates are provided for the latest minor release line:
 
 Please **do not** report security vulnerabilities through public GitHub issues.
 
-Instead, report them privately via [GitHub Security Advisories](https://github.com/KimSungBeen/droidtomac-mic/security/advisories/new) on `KimSungBeen/droidtomac-mic`.
+Instead, report them privately via [GitHub Security Advisories](https://github.com/droidtomac/droidtomac-mic/security/advisories/new) on `droidtomac/droidtomac-mic`.
 
 Include as much of the following as possible:
 

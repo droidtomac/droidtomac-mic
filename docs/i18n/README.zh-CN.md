@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KimSungBeen/droidtomac-mic/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KimSungBeen/droidtomac-mic/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
-  <a href="https://github.com/KimSungBeen/droidtomac-mic/releases"><img src="https://img.shields.io/github/v/release/KimSungBeen/droidtomac-mic?include_prereleases&style=flat-square&label=Release" alt="Release" /></a>
+  <a href="https://github.com/droidtomac/droidtomac-mic/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/droidtomac/droidtomac-mic/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://github.com/droidtomac/droidtomac-mic/releases"><img src="https://img.shields.io/github/v/release/droidtomac/droidtomac-mic?include_prereleases&style=flat-square&label=Release" alt="Release" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Rust-1.88%2B-111827?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.88+" />
   <img src="https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS Intel + Apple Silicon" />
@@ -57,7 +57,7 @@ brew install blackhole-2ch
 
 ### 2. 安装并运行 macOS 应用
 
-1. 从 [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases) 下载 `DroidToMac-Mic-<version>-macOS-Universal.zip`，解压后将 `DroidToMac Mic.app` 拖入 `/Applications/`。
+1. 从 [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases) 下载 `DroidToMac-Mic-<version>-macOS-Universal.zip`，解压后将 `DroidToMac Mic.app` 拖入 `/Applications/`。
 2. **Gatekeeper 说明（ad-hoc 签名构建）：** 若因未经过付费 Apple Developer ID 公证而被 macOS 拦截，请执行一次以下命令移除隔离属性：
    ```sh
    xattr -cr "/Applications/DroidToMac Mic.app"
@@ -66,7 +66,7 @@ brew install blackhole-2ch
 
 ### 3. 安装 Android 应用并完成 4 位 PIN 配对
 
-1. 从 [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases) 下载 `DroidToMac-Mic-<version>-android-arm64-v8a.apk` 并安装（或使用 `adb install -r`）。
+1. 从 [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases) 下载 `DroidToMac-Mic-<version>-android-arm64-v8a.apk` 并安装（或使用 `adb install -r`）。
 2. 在手机上打开 **DroidToMac Mic**，授予麦克风与通知权限，选择自动发现的 Mac（或手动输入局域网 `IP:端口`）。
 3. 点击 **Start Mic**。首次连接时 Mac 屏幕会显示 **4 位 PIN**，在 Android 输入即可建立信任；后续连接将自动免 PIN 重连。
 4. 在 macOS **系统设置 → 声音 → 输入**，或在 Zoom、Google Meet、Discord、OBS 等软件中选择 **BlackHole 2ch** 作为麦克风输入。

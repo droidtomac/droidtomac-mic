@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KimSungBeen/droidtomac-mic/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KimSungBeen/droidtomac-mic/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
-  <a href="https://github.com/KimSungBeen/droidtomac-mic/releases"><img src="https://img.shields.io/github/v/release/KimSungBeen/droidtomac-mic?include_prereleases&style=flat-square&label=Release" alt="Release" /></a>
+  <a href="https://github.com/droidtomac/droidtomac-mic/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/droidtomac/droidtomac-mic/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://github.com/droidtomac/droidtomac-mic/releases"><img src="https://img.shields.io/github/v/release/droidtomac/droidtomac-mic?include_prereleases&style=flat-square&label=Release" alt="Release" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Rust-1.88%2B-111827?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.88+" />
   <img src="https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS Intel + Apple Silicon" />
@@ -57,7 +57,7 @@ brew install blackhole-2ch
 
 ### 2. macOS 앱 설치 및 실행
 
-1. [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases)에서 `DroidToMac-Mic-<version>-macOS-Universal.zip`을 다운로드해 압축을 풀고 `DroidToMac Mic.app`을 `/Applications/`로 이동합니다.
+1. [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases)에서 `DroidToMac-Mic-<version>-macOS-Universal.zip`을 다운로드해 압축을 풀고 `DroidToMac Mic.app`을 `/Applications/`로 이동합니다.
 2. **Gatekeeper 안내 (ad-hoc 서명 빌드):** 유료 Apple Developer ID 공증이 적용되지 않아 macOS가 앱을 확인할 수 없다고 표시하면 터미널에서 격리 속성을 한 번 해제하세요:
    ```sh
    xattr -cr "/Applications/DroidToMac Mic.app"
@@ -66,7 +66,7 @@ brew install blackhole-2ch
 
 ### 3. Android 앱 설치 및 4자리 PIN 페어링
 
-1. [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases)에서 `DroidToMac-Mic-<version>-android-arm64-v8a.apk`를 받아 설치합니다(또는 `adb install -r`).
+1. [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases)에서 `DroidToMac-Mic-<version>-android-arm64-v8a.apk`를 받아 설치합니다(또는 `adb install -r`).
 2. Android에서 **DroidToMac Mic**을 열고 마이크 및 알림 권한을 허용한 뒤 검색된 Mac을 선택합니다(또는 LAN `IP:포트` 직접 입력).
 3. **마이크 시작**을 누르면 최초 연결 시 Mac 화면에 **4자리 PIN**이 표시됩니다. Android에 PIN을 입력하면 신뢰 기기로 등록되어 이후에는 PIN 없이 자동 재연결됩니다.
 4. macOS **시스템 설정 → 사운드 → 입력** 또는 Zoom, Google Meet, Discord, OBS 등에서 입력 장치로 **BlackHole 2ch**를 선택합니다.

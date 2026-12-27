@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KimSungBeen/droidtomac-mic/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KimSungBeen/droidtomac-mic/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
-  <a href="https://github.com/KimSungBeen/droidtomac-mic/releases"><img src="https://img.shields.io/github/v/release/KimSungBeen/droidtomac-mic?include_prereleases&style=flat-square&label=Release" alt="Release" /></a>
+  <a href="https://github.com/droidtomac/droidtomac-mic/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/droidtomac/droidtomac-mic/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://github.com/droidtomac/droidtomac-mic/releases"><img src="https://img.shields.io/github/v/release/droidtomac/droidtomac-mic?include_prereleases&style=flat-square&label=Release" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Rust-1.88%2B-111827?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.88+" />
   <img src="https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS Intel + Apple Silicon" />
@@ -57,7 +57,7 @@ brew install blackhole-2ch
 
 ### 2. Install & Launch the macOS App
 
-1. Download `DroidToMac-Mic-<version>-macOS-Universal.zip` from [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases), unzip it, and move `DroidToMac Mic.app` to `/Applications/`.
+1. Download `DroidToMac-Mic-<version>-macOS-Universal.zip` from [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases), unzip it, and move `DroidToMac Mic.app` to `/Applications/`.
 2. **Gatekeeper note (ad-hoc signed builds):** If macOS reports that the app cannot be verified because it is not notarized with a paid Apple Developer ID, clear the quarantine attribute once:
    ```sh
    xattr -cr "/Applications/DroidToMac Mic.app"
@@ -66,7 +66,7 @@ brew install blackhole-2ch
 
 ### 3. Install the Android App & Pair with 4-Digit PIN
 
-1. Download `DroidToMac-Mic-<version>-android-arm64-v8a.apk` from [GitHub Releases](https://github.com/KimSungBeen/droidtomac-mic/releases) and install it on your phone (or via `adb install -r`).
+1. Download `DroidToMac-Mic-<version>-android-arm64-v8a.apk` from [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases) and install it on your phone (or via `adb install -r`).
 2. Open **DroidToMac Mic** on Android, grant microphone (and notification) permissions, and select your discovered Mac (or enter its LAN `IP:port`).
 3. Tap **Start Mic**. On first connection, your Mac displays a **4-digit PIN**—enter it on Android to establish trust. Future connections reconnect automatically with zero PIN prompt.
 4. Select **BlackHole 2ch** as your microphone in **System Settings → Sound → Input** (or directly inside Zoom, Google Meet, Discord, OBS, etc.).
