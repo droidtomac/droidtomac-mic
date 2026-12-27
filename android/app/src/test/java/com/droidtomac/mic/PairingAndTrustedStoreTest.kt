@@ -141,7 +141,7 @@ class PairingAndTrustedStoreTest {
         val mac1 = TrustedMac(
             macIdHex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             authTokenHex = "11111111111111111111111111111111",
-            displayName = "성빈의 \"MacBook Pro\" \\ Studio",
+            displayName = "작업실 \"MacBook Pro\" \\ Studio",
             lastHost = "192.168.1.42",
         )
         val mac2 = TrustedMac(
@@ -205,7 +205,7 @@ class PairingAndTrustedStoreTest {
         val outcome = runner.execute(
             host = "192.168.1.42",
             port = 51234,
-            label = "Sungbin's MacBook Pro",
+            label = "Alex's MacBook Pro",
             macIdHex = macId,
             deviceName = "Galaxy S26 Ultra",
             isCancelled = { false },

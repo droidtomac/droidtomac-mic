@@ -58,7 +58,12 @@ impl DriftController {
     ///
     /// Returns the fractional rate adjustment `adj` in `[-max_adjust, +max_adjust]`.
     /// Effective input-to-output step = `(input_rate / output_rate) * (1.0 + adj)`.
-    pub fn update(&mut self, current_fill_samples: f64, target_fill_samples: f64, dt_secs: f64) -> f64 {
+    pub fn update(
+        &mut self,
+        current_fill_samples: f64,
+        target_fill_samples: f64,
+        dt_secs: f64,
+    ) -> f64 {
         if !current_fill_samples.is_finite()
             || !target_fill_samples.is_finite()
             || !dt_secs.is_finite()
@@ -80,8 +85,8 @@ impl DriftController {
         let proportional = self.kp * error;
 
         // Conditional integration (anti-windup): only integrate if not pushing further past saturation.
-        let next_integral = (self.integral + self.ki * error * dt_secs)
-            .clamp(-self.max_adjust, self.max_adjust);
+        let next_integral =
+            (self.integral + self.ki * error * dt_secs).clamp(-self.max_adjust, self.max_adjust);
         let raw = proportional + next_integral;
         if raw.abs() <= self.max_adjust || (raw.signum() != error.signum()) {
             self.integral = next_integral;
@@ -274,8 +279,7 @@ impl DriftResampler {
             self.controller.last_adjust
         };
 
-        let nominal_ratio =
-            f64::from(self.input_sample_rate) / f64::from(self.output_sample_rate);
+        let nominal_ratio = f64::from(self.input_sample_rate) / f64::from(self.output_sample_rate);
         let step = (nominal_ratio * (1.0 + adjust)).max(0.1);
 
         let mut underrun_samples: u64 = 0;
@@ -355,7 +359,11 @@ mod tests {
             for _ in 0..to_push {
                 let sample = (TAU * 440.0 * (prod_phase as f32) / sample_rate as f32).sin() * 0.5;
                 prod_phase += 1;
-                assert_eq!(prod.push_slice(&[sample]), 1, "ring buffer should never overflow");
+                assert_eq!(
+                    prod.push_slice(&[sample]),
+                    1,
+                    "ring buffer should never overflow"
+                );
             }
 
             let stats = resampler.pull_block(&mut cons, &mut out, target_fill, true);
@@ -372,7 +380,10 @@ mod tests {
             }
         }
 
-        assert_eq!(steady_underruns, 0, "unexpected underruns at {drift_ppm} ppm");
+        assert_eq!(
+            steady_underruns, 0,
+            "unexpected underruns at {drift_ppm} ppm"
+        );
         // Buffer fill should stay tightly bounded around 1440 samples (±400 samples = ±8.3 ms)
         assert!(
             min_fill_steady >= 1_000 && max_fill_steady <= 1_900,
@@ -415,6 +426,9 @@ mod tests {
         assert!(out.iter().all(|s| s.is_finite() && s.abs() <= 1.05));
         // Roughly 2400 input samples consumed, leaving ~2400 samples
         let remaining = cons.filled_slots();
-        assert!((2_200..=2_600).contains(&remaining), "remaining={remaining}");
+        assert!(
+            (2_200..=2_600).contains(&remaining),
+            "remaining={remaining}"
+        );
     }
 }

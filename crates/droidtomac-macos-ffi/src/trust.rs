@@ -3,8 +3,8 @@
 
 use droidtomac_protocol::{
     constant_time_eq, encode_pair_approved, encode_pair_pin_invalid, encode_pair_pin_required,
-    encode_pair_rejected, truncate_utf8_name, PairRejectReason, PairRequestPayload,
-    PairPinSubmitPayload, MAX_PACKET_SIZE, PAIR_DEFAULT_MAX_ATTEMPTS, PAIR_ID_LEN, PAIR_PIN_LEN,
+    encode_pair_rejected, truncate_utf8_name, PairPinSubmitPayload, PairRejectReason,
+    PairRequestPayload, MAX_PACKET_SIZE, PAIR_DEFAULT_MAX_ATTEMPTS, PAIR_ID_LEN, PAIR_PIN_LEN,
     PAIR_PIN_TTL_SECS, PAIR_TOKEN_LEN,
 };
 use std::collections::{HashMap, VecDeque};

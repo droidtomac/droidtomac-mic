@@ -4,7 +4,8 @@
 use droidtomac_android_ffi::sender::{
     AndroidSenderEngine, HeartbeatStatus, PairPollResult, SenderError,
 };
-use droidtomac_macos_ffi::telemetry::{ReceiverState, DROIDTOMAC_OK};
+use droidtomac_macos_ffi::audio::TEST_NULL_AUDIO_DEVICE;
+use droidtomac_macos_ffi::telemetry::{ReceiverState, DROIDTOMAC_ERR_NO_BLACKHOLE, DROIDTOMAC_OK};
 use droidtomac_macos_ffi::{
     droidtomac_add_trusted_device, droidtomac_cancel_pair_request, droidtomac_create,
     droidtomac_destroy, droidtomac_get_bound_port, droidtomac_get_connected_device_name,
@@ -36,7 +37,10 @@ impl MacReceiverGuard {
             let handle = droidtomac_create();
             assert!(!handle.is_null(), "droidtomac_create returned null");
             let mac_hex = CString::new(hex_encode_16(&mac_id)).unwrap();
-            assert_eq!(droidtomac_set_mac_id(handle, mac_hex.as_ptr()), DROIDTOMAC_OK);
+            assert_eq!(
+                droidtomac_set_mac_id(handle, mac_hex.as_ptr()),
+                DROIDTOMAC_OK
+            );
 
             // Verify get_mac_id round-trip
             let mut got_mac = [0 as c_char; 33];
@@ -46,8 +50,14 @@ impl MacReceiverGuard {
             );
             assert_eq!(c_buf_to_string(&got_mac), hex_encode_16(&mac_id));
 
-            let rc = droidtomac_start(handle, 0, ptr::null());
-            assert_eq!(rc, DROIDTOMAC_OK, "expected BlackHole 2ch start to succeed");
+            let mut rc = droidtomac_start(handle, 0, ptr::null());
+            if rc == DROIDTOMAC_ERR_NO_BLACKHOLE {
+                // On headless CI runners (Linux / clean macOS) without BlackHole 2ch installed,
+                // exercise the full pairing & UDP pipeline against the test-only null audio sink.
+                let null_dev = CString::new(TEST_NULL_AUDIO_DEVICE).unwrap();
+                rc = droidtomac_start(handle, 0, null_dev.as_ptr());
+            }
+            assert_eq!(rc, DROIDTOMAC_OK, "expected receiver start to succeed");
             let port = droidtomac_get_bound_port(handle);
             assert!(port > 0);
             (Self { handle }, port)
@@ -167,11 +177,16 @@ fn e2e_first_time_pin_pairing_retry_approval_and_audio_stream() {
     );
 
     // Step 2: Mac exposes the 4-digit PIN via C-FFI
-    let pending = mac.pending_pin().expect("Mac should have active pending PIN");
+    let pending = mac
+        .pending_pin()
+        .expect("Mac should have active pending PIN");
     let pin_str = c_buf_to_string(&pending.pin_code);
     assert_eq!(pin_str.len(), 4);
     assert!(pin_str.bytes().all(|b| b.is_ascii_digit()));
-    assert_eq!(c_buf_to_string(&pending.client_id_hex), hex_encode_16(&client_id));
+    assert_eq!(
+        c_buf_to_string(&pending.client_id_hex),
+        hex_encode_16(&client_id)
+    );
     assert_eq!(c_buf_to_string(&pending.device_name), "Galaxy S26 Ultra");
     assert_eq!(pending.remaining_attempts, 5);
     assert!(pending.expires_in_secs > 0 && pending.expires_in_secs <= 60);
@@ -209,14 +224,23 @@ fn e2e_first_time_pin_pairing_retry_approval_and_audio_stream() {
     };
     assert_eq!(recv_mac_id, mac_id);
     assert_ne!(recv_token, [0u8; 16]);
-    assert!(mac.pending_pin().is_none(), "pending PIN cleared after approval");
+    assert!(
+        mac.pending_pin().is_none(),
+        "pending PIN cleared after approval"
+    );
 
     // Mac pops newly trusted device for persistence in UserDefaults
     unsafe {
         let mut dev: DroidToMacTrustedDevice = std::mem::zeroed();
         assert_eq!(droidtomac_pop_newly_trusted_device(mac.handle, &mut dev), 1);
-        assert_eq!(c_buf_to_string(&dev.client_id_hex), hex_encode_16(&client_id));
-        assert_eq!(c_buf_to_string(&dev.auth_token_hex), hex_encode_16(&recv_token));
+        assert_eq!(
+            c_buf_to_string(&dev.client_id_hex),
+            hex_encode_16(&client_id)
+        );
+        assert_eq!(
+            c_buf_to_string(&dev.auth_token_hex),
+            hex_encode_16(&recv_token)
+        );
         assert_eq!(c_buf_to_string(&dev.device_name), "Galaxy S26 Ultra");
         // Queue is now empty
         assert_eq!(droidtomac_pop_newly_trusted_device(mac.handle, &mut dev), 0);
@@ -279,7 +303,12 @@ fn e2e_five_wrong_pins_triggers_lockout_and_blocks_audio() {
         .unwrap();
 
     poll_until(&android, Duration::from_secs(2), |r| {
-        matches!(r, PairPollResult::PinRequired { remaining_attempts: 5 })
+        matches!(
+            r,
+            PairPollResult::PinRequired {
+                remaining_attempts: 5
+            }
+        )
     });
 
     let real_pin = c_buf_to_string(&mac.pending_pin().unwrap().pin_code);
@@ -288,9 +317,11 @@ fn e2e_five_wrong_pins_triggers_lockout_and_blocks_audio() {
     // 4 wrong attempts -> PinInvalid with decreasing remaining attempts
     for expected_rem in [4u8, 3, 2, 1] {
         android.submit_pair_pin(&wrong_pin).unwrap();
-        let res = poll_until(&android, Duration::from_secs(2), |r| {
-            matches!(r, PairPollResult::PinInvalid { remaining_attempts } if *remaining_attempts == expected_rem)
-        });
+        let res = poll_until(
+            &android,
+            Duration::from_secs(2),
+            |r| matches!(r, PairPollResult::PinInvalid { remaining_attempts } if *remaining_attempts == expected_rem),
+        );
         assert_eq!(
             res,
             PairPollResult::PinInvalid {
@@ -376,7 +407,12 @@ fn e2e_trusted_fast_reconnect_skips_pin_and_streams_immediately() {
         let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
         let name_c = CString::new("Pixel 10 Pro").unwrap();
         assert_eq!(
-            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            droidtomac_add_trusted_device(
+                mac.handle,
+                cid_c.as_ptr(),
+                tok_c.as_ptr(),
+                name_c.as_ptr()
+            ),
             DROIDTOMAC_OK
         );
     }
@@ -475,7 +511,12 @@ fn e2e_mid_stream_revocation_immediately_stops_audio() {
         let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
         let name_c = CString::new("Revoke Target").unwrap();
         assert_eq!(
-            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            droidtomac_add_trusted_device(
+                mac.handle,
+                cid_c.as_ptr(),
+                tok_c.as_ptr(),
+                name_c.as_ptr()
+            ),
             DROIDTOMAC_OK
         );
     }
@@ -526,7 +567,10 @@ fn e2e_mid_stream_revocation_immediately_stops_audio() {
     thread::sleep(Duration::from_millis(30));
 
     // Android detects revocation on heartbeat & poll and blocks audio
-    assert!(matches!(android.send_heartbeat(), Err(SenderError::Revoked)));
+    assert!(matches!(
+        android.send_heartbeat(),
+        Err(SenderError::Revoked)
+    ));
     assert_eq!(android.poll_pairing().unwrap(), PairPollResult::Revoked);
     assert!(matches!(
         android.send_pcm16(&pcm),
@@ -568,7 +612,12 @@ fn e2e_heartbeat_control_ack_round_trip_keeps_stream_healthy() {
         let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
         let name_c = CString::new("Heartbeat Phone").unwrap();
         assert_eq!(
-            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            droidtomac_add_trusted_device(
+                mac.handle,
+                cid_c.as_ptr(),
+                tok_c.as_ptr(),
+                name_c.as_ptr()
+            ),
             DROIDTOMAC_OK
         );
     }
@@ -597,7 +646,10 @@ fn e2e_heartbeat_control_ack_round_trip_keeps_stream_healthy() {
     let pcm = make_sine_pcm(1);
     for _ in 0..8 {
         assert_eq!(android.send_pcm16(&pcm).unwrap(), 1);
-        assert_eq!(android.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+        assert_eq!(
+            android.send_heartbeat().unwrap(),
+            HeartbeatStatus::Connected
+        );
         assert!(!android.is_reconnecting());
         thread::sleep(Duration::from_millis(35));
     }
@@ -619,7 +671,12 @@ fn e2e_graceful_mac_stop_immediately_disconnects_android() {
         let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
         let name_c = CString::new("Graceful Quit Phone").unwrap();
         assert_eq!(
-            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            droidtomac_add_trusted_device(
+                mac.handle,
+                cid_c.as_ptr(),
+                tok_c.as_ptr(),
+                name_c.as_ptr()
+            ),
             DROIDTOMAC_OK
         );
     }
@@ -690,7 +747,12 @@ fn e2e_simulated_packet_blackout_recovers_and_times_out_cleanly() {
         let tok_c = CString::new(hex_encode_16(&saved_token)).unwrap();
         let name_c = CString::new("Relay Phone").unwrap();
         assert_eq!(
-            droidtomac_add_trusted_device(mac.handle, cid_c.as_ptr(), tok_c.as_ptr(), name_c.as_ptr()),
+            droidtomac_add_trusted_device(
+                mac.handle,
+                cid_c.as_ptr(),
+                tok_c.as_ptr(),
+                name_c.as_ptr()
+            ),
             DROIDTOMAC_OK
         );
     }
@@ -749,7 +811,10 @@ fn e2e_simulated_packet_blackout_recovers_and_times_out_cleanly() {
 
     let pcm = make_sine_pcm(1);
     assert_eq!(android.send_pcm16(&pcm).unwrap(), 1);
-    assert_eq!(android.send_heartbeat().unwrap(), HeartbeatStatus::Connected);
+    assert_eq!(
+        android.send_heartbeat().unwrap(),
+        HeartbeatStatus::Connected
+    );
 
     // Phase 1: Drop packets long enough to enter Reconnecting (> 120ms), then restore relay -> recovers to Connected
     relay_open.store(false, Ordering::Release);
@@ -770,7 +835,10 @@ fn e2e_simulated_packet_blackout_recovers_and_times_out_cleanly() {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    assert!(recovered, "Android should recover from Reconnecting to Connected when ACKs resume");
+    assert!(
+        recovered,
+        "Android should recover from Reconnecting to Connected when ACKs resume"
+    );
     assert!(!android.is_reconnecting());
     assert_eq!(android.send_pcm16(&pcm).unwrap(), 1);
 

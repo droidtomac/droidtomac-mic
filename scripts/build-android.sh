@@ -4,13 +4,98 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-# Toolchain defaults for macOS local environment (override via env if needed)
-export JAVA_HOME="${JAVA_HOME:-/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
-export ANDROID_HOME="${ANDROID_HOME:-${HOME}/Library/Android/sdk}"
+BUILD_VARIANT="debug"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --release)
+      BUILD_VARIANT="release"
+      shift
+      ;;
+    --debug)
+      BUILD_VARIANT="debug"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--debug|--release]"
+      echo "Cross-compiles libdroidtomac_android_ffi.so (16KB ELF aligned), runs JVM tests, and assembles the arm64-v8a APK."
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+detect_java_home() {
+  if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
+    printf '%s\n' "${JAVA_HOME}"
+    return
+  fi
+  local candidates=(
+    "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+    "/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+  )
+  for c in "${candidates[@]}"; do
+    if [[ -x "${c}/bin/java" ]]; then
+      printf '%s\n' "${c}"
+      return
+    fi
+  done
+  if [[ -x "/usr/libexec/java_home" ]]; then
+    local jh
+    jh="$(/usr/libexec/java_home -v 21 2>/dev/null || /usr/libexec/java_home 2>/dev/null || true)"
+    if [[ -n "${jh}" && -x "${jh}/bin/java" ]]; then
+      printf '%s\n' "${jh}"
+      return
+    fi
+  fi
+  if command -v java >/dev/null 2>&1; then
+    local java_bin
+    java_bin="$(readlink -f "$(command -v java)" 2>/dev/null || command -v java)"
+    printf '%s\n' "$(dirname "$(dirname "${java_bin}")")"
+    return
+  fi
+  printf '%s\n' ""
+}
+
+detect_android_home() {
+  for c in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${HOME}/Library/Android/sdk" "${HOME}/Android/Sdk"; do
+    if [[ -n "${c}" && -d "${c}/platforms" ]]; then
+      printf '%s\n' "${c}"
+      return
+    fi
+  done
+  printf '%s\n' "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-${HOME}/Library/Android/sdk}}"
+}
+
+detect_ndk_host_tag() {
+  if [[ -n "${NDK_HOST_TAG:-}" ]]; then
+    printf '%s\n' "${NDK_HOST_TAG}"
+    return
+  fi
+  case "$(uname -s)" in
+    Darwin)
+      # Android NDK distributes universal macOS prebuilts under darwin-x86_64
+      # on both Intel (x86_64) and Apple Silicon (arm64) hosts.
+      printf '%s\n' "darwin-x86_64"
+      ;;
+    Linux)
+      printf '%s\n' "linux-x86_64"
+      ;;
+    *)
+      echo "ERROR: Unsupported host OS '$(uname -s)'; set NDK_HOST_TAG explicitly." >&2
+      exit 1
+      ;;
+  esac
+}
+
+export JAVA_HOME="$(detect_java_home)"
+export ANDROID_HOME="$(detect_android_home)"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
 
 NDK_VERSION="${NDK_VERSION:-27.0.12077973}"
-NDK_HOST_TAG="${NDK_HOST_TAG:-darwin-x86_64}"
+NDK_HOST_TAG="$(detect_ndk_host_tag)"
 NDK_TOOLCHAIN_BIN="${ANDROID_HOME}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/${NDK_HOST_TAG}/bin"
 DEFAULT_LINKER="${NDK_TOOLCHAIN_BIN}/aarch64-linux-android26-clang"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER:-${DEFAULT_LINKER}}"
@@ -31,8 +116,8 @@ LLVM_READELF="${LLVM_READELF:-${DEFAULT_READELF}}"
 
 export PATH="${JAVA_HOME}/bin:${PATH}"
 
-if [[ ! -x "${JAVA_HOME}/bin/java" ]]; then
-  echo "ERROR: JAVA_HOME does not contain bin/java: ${JAVA_HOME}" >&2
+if [[ -z "${JAVA_HOME}" || ! -x "${JAVA_HOME}/bin/java" ]]; then
+  echo "ERROR: JAVA_HOME does not contain bin/java: '${JAVA_HOME}'" >&2
   exit 1
 fi
 if [[ ! -d "${ANDROID_HOME}/platforms" ]]; then
@@ -48,7 +133,7 @@ if [[ ! -x "${LLVM_READELF}" ]]; then
   exit 1
 fi
 
-echo "==> [1/5] Building Rust JNI library (droidtomac-android-ffi, arm64-v8a release)..."
+echo "==> [1/5] Building Rust JNI library (droidtomac-android-ffi, arm64-v8a release, host=${NDK_HOST_TAG})..."
 cd "${REPO_ROOT}"
 cargo build -p droidtomac-android-ffi --release --target aarch64-linux-android
 
@@ -89,20 +174,38 @@ mkdir -p "${JNILIBS_DIR}"
 rm -f "${JNILIBS_DIR}"/*.so
 cp -f "${RUST_SO}" "${JNILIBS_SO}"
 
-echo "==> [4/5] Running Android JVM unit tests (:app:testDebugUnitTest) and assembling arm64-v8a APK (:app:assembleDebug)..."
-cd "${REPO_ROOT}/android"
-./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
-
-BUILT_APK="${REPO_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
 DIST_DIR="${REPO_ROOT}/dist"
-OUT_APK="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-debug.apk"
+mkdir -p "${DIST_DIR}"
 
-if [[ ! -f "${BUILT_APK}" ]]; then
-  echo "ERROR: Expected debug APK not found: ${BUILT_APK}" >&2
-  exit 1
+if [[ "${BUILD_VARIANT}" == "release" ]]; then
+  echo "==> [4/5] Running Android JVM unit tests (:app:testDebugUnitTest) and assembling arm64-v8a release APK (:app:assembleRelease)..."
+  cd "${REPO_ROOT}/android"
+  ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+
+  RELEASE_DIR="${REPO_ROOT}/android/app/build/outputs/apk/release"
+  if [[ -f "${RELEASE_DIR}/app-release.apk" ]]; then
+    BUILT_APK="${RELEASE_DIR}/app-release.apk"
+    OUT_APK="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-release.apk"
+  elif [[ -f "${RELEASE_DIR}/app-release-unsigned.apk" ]]; then
+    BUILT_APK="${RELEASE_DIR}/app-release-unsigned.apk"
+    OUT_APK="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-release-unsigned.apk"
+  else
+    echo "ERROR: Expected release APK not found under ${RELEASE_DIR}" >&2
+    exit 1
+  fi
+else
+  echo "==> [4/5] Running Android JVM unit tests (:app:testDebugUnitTest) and assembling arm64-v8a debug APK (:app:assembleDebug)..."
+  cd "${REPO_ROOT}/android"
+  ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
+  BUILT_APK="${REPO_ROOT}/android/app/build/outputs/apk/debug/app-debug.apk"
+  OUT_APK="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-debug.apk"
+  if [[ ! -f "${BUILT_APK}" ]]; then
+    echo "ERROR: Expected debug APK not found: ${BUILT_APK}" >&2
+    exit 1
+  fi
 fi
 
-mkdir -p "${DIST_DIR}"
 cp -f "${BUILT_APK}" "${OUT_APK}"
 
 echo "==> [5/5] Verifying native .so packaging and 16KB APK alignment inside ${OUT_APK}..."

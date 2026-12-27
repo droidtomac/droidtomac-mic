@@ -227,11 +227,7 @@ impl JitterBuffer {
     ///
     /// Every contiguous ready frame (and any PLC concealment frames required to bridge
     /// lost packets) is emitted in sequence order via `emit_frame`.
-    pub fn push_packet(
-        &mut self,
-        incoming: IncomingFrame<'_>,
-        mut emit_frame: impl FnMut(&[f32]),
-    ) {
+    pub fn push_packet(&mut self, incoming: IncomingFrame<'_>, mut emit_frame: impl FnMut(&[f32])) {
         let IncomingFrame {
             session_id,
             seq,
@@ -449,8 +445,8 @@ impl JitterBuffer {
         if let Some(prev_time) = self.last_arrival_secs {
             let seq_delta = seq.wrapping_sub(self.last_arrival_seq) as i32;
             if seq_delta > 0 && seq_delta <= 8 {
-                let frame_dur =
-                    self.config.frame_samples as f64 / f64::from(self.config.sample_rate.max(8_000));
+                let frame_dur = self.config.frame_samples as f64
+                    / f64::from(self.config.sample_rate.max(8_000));
                 let expected_dt = f64::from(seq_delta) * frame_dur;
                 let actual_dt = (arrival_secs - prev_time).max(0.0);
                 let transit_diff = (actual_dt - expected_dt).abs().min(0.25);
@@ -578,7 +574,11 @@ mod tests {
         }
 
         let stats = jb.stats();
-        assert!(stats.packets_lost >= 25, "expected ~27 lost packets, got {}", stats.packets_lost);
+        assert!(
+            stats.packets_lost >= 25,
+            "expected ~27 lost packets, got {}",
+            stats.packets_lost
+        );
         assert_eq!(stats.plc_frames_generated, stats.packets_lost);
         assert!(emitted.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
 
@@ -615,7 +615,11 @@ mod tests {
             );
         }
         let stats = jb.stats();
-        assert!(stats.jitter_ms > 5.0, "expected jitter > 5 ms, got {}", stats.jitter_ms);
+        assert!(
+            stats.jitter_ms > 5.0,
+            "expected jitter > 5 ms, got {}",
+            stats.jitter_ms
+        );
         assert!(
             stats.target_buffer_ms > DEFAULT_INITIAL_TARGET_MS,
             "expected target depth to grow under burst jitter, got {}",

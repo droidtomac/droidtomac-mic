@@ -2,10 +2,23 @@
 name = "droidtomac-macos-ffi"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "C-ABI staticlib receiver engine with CoreAudio BlackHole 2ch routing for DroidToMac Mic"
 
 [lib]
 crate-type = ["staticlib", "rlib"]
+
+[features]
+default = []
+# Test-only null audio sink for headless CI runners without BlackHole 2ch.
+# Never enabled in release/production builds.
+test-null-audio = []
 
 [dependencies]
 droidtomac-protocol = { path = "../droidtomac-protocol" }
@@ -15,3 +28,4 @@ thiserror.workspace = true
 
 [dev-dependencies]
 droidtomac-android-ffi = { path = "../droidtomac-android-ffi" }
+droidtomac-macos-ffi = { path = ".", features = ["test-null-audio"] }

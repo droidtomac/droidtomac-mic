@@ -169,10 +169,9 @@ impl PairPollResult {
             Self::PinRequired { remaining_attempts } | Self::PinInvalid { remaining_attempts } => {
                 (Some(remaining_attempts.to_string()), None)
             }
-            Self::Approved { mac_id, auth_token } => (
-                Some(hex_encode_16(mac_id)),
-                Some(hex_encode_16(auth_token)),
-            ),
+            Self::Approved { mac_id, auth_token } => {
+                (Some(hex_encode_16(mac_id)), Some(hex_encode_16(auth_token)))
+            }
             _ => (None, None),
         }
     }
@@ -411,7 +410,10 @@ impl AndroidSenderEngine {
         let disconnect_timeout = peer_disconnect_timeout.max(peer_reconnect_threshold);
         Self {
             atomics: SenderAtomics::new(),
-            core: Mutex::new(SenderCore::new(peer_reconnect_threshold, disconnect_timeout)),
+            core: Mutex::new(SenderCore::new(
+                peer_reconnect_threshold,
+                disconnect_timeout,
+            )),
         }
     }
 
@@ -630,7 +632,9 @@ impl AndroidSenderEngine {
         let was_connected = self.atomics.connected.swap(false, Ordering::AcqRel);
         self.atomics.reconnecting.store(false, Ordering::Release);
         self.atomics.revoked.store(false, Ordering::Release);
-        self.atomics.peer_disconnected.store(false, Ordering::Release);
+        self.atomics
+            .peer_disconnected
+            .store(false, Ordering::Release);
         self.atomics.meter.reset();
         if let Ok(mut core) = self.core.lock() {
             if was_connected {
@@ -800,7 +804,9 @@ impl AndroidSenderEngine {
 
         let muted = self.atomics.muted.load(Ordering::Acquire);
         let Ok(mut core) = self.core.lock() else {
-            return Ok(Err(SenderError::Network("sender mutex poisoned".to_string())));
+            return Ok(Err(SenderError::Network(
+                "sender mutex poisoned".to_string(),
+            )));
         };
 
         let now = Instant::now();
@@ -904,11 +910,7 @@ impl AndroidSenderEngine {
     }
 
     /// Non-blocking drain of incoming UDP control packets (zero heap allocations).
-    fn drain_control_packets_locked(
-        core: &mut SenderCore,
-        atomics: &SenderAtomics,
-        now: Instant,
-    ) {
+    fn drain_control_packets_locked(core: &mut SenderCore, atomics: &SenderAtomics, now: Instant) {
         // Bound iterations per poll to prevent starvation under a packet flood
         for _ in 0..32 {
             let recv_res = match core.socket.as_ref() {
@@ -979,10 +981,8 @@ impl AndroidSenderEngine {
                             && app.authorized_session_id != 0
                             && app.auth_token != [0u8; PAIR_TOKEN_LEN]
                         {
-                            let already_approved = matches!(
-                                core.pairing_state,
-                                PairingState::Approved { .. }
-                            );
+                            let already_approved =
+                                matches!(core.pairing_state, PairingState::Approved { .. });
                             if !already_approved {
                                 core.session_id = app.authorized_session_id;
                                 core.seq = 0;
@@ -1177,11 +1177,7 @@ impl AndroidSenderEngine {
         Self::send_raw(core, atomics, encoded_len)
     }
 
-    fn send_raw(
-        core: &SenderCore,
-        atomics: &SenderAtomics,
-        len: usize,
-    ) -> Result<(), SenderError> {
+    fn send_raw(core: &SenderCore, atomics: &SenderAtomics, len: usize) -> Result<(), SenderError> {
         let Some(sock) = core.socket.as_ref() else {
             return Err(SenderError::NotConnected);
         };
@@ -1455,13 +1451,10 @@ mod tests {
         let submit2 = PairPinSubmitPayload::decode(&decode_packet(&buf[..n]).unwrap()).unwrap();
         assert_eq!(&submit2.pin, b"4829");
 
-        let n = encode_pair_approved(&client_id, &mac_id, &auth_token, session_id, &mut buf)
-            .unwrap();
+        let n =
+            encode_pair_approved(&client_id, &mac_id, &auth_token, session_id, &mut buf).unwrap();
         mac_sock.send_to(&buf[..n], client_addr).unwrap();
-        poll_until(
-            &sender,
-            PairPollResult::Approved { mac_id, auth_token },
-        );
+        poll_until(&sender, PairPollResult::Approved { mac_id, auth_token });
         assert!(sender.stats().connected);
 
         // Audio now flows stamped with authorized_session_id
@@ -1475,10 +1468,7 @@ mod tests {
         let n = encode_pair_rejected(&client_id, PairRejectReason::Revoked, &mut buf).unwrap();
         mac_sock.send_to(&buf[..n], client_addr).unwrap();
         std::thread::sleep(Duration::from_millis(10));
-        assert!(matches!(
-            sender.send_heartbeat(),
-            Err(SenderError::Revoked)
-        ));
+        assert!(matches!(sender.send_heartbeat(), Err(SenderError::Revoked)));
         assert!(!sender.stats().connected);
         assert_eq!(sender.poll_pairing().unwrap(), PairPollResult::Revoked);
         assert!(matches!(
@@ -1497,15 +1487,22 @@ mod tests {
     ) -> SocketAddr {
         let port = mac_sock.local_addr().unwrap().port();
         sender
-            .start_pairing("127.0.0.1", port, 48_000, client_id, "Pixel 10 Pro", auth_token)
+            .start_pairing(
+                "127.0.0.1",
+                port,
+                48_000,
+                client_id,
+                "Pixel 10 Pro",
+                auth_token,
+            )
             .unwrap();
         let mut buf = [0u8; MAX_PACKET_SIZE];
         let (n, client_addr) = mac_sock.recv_from(&mut buf).unwrap();
         let pkt = decode_packet(&buf[..n]).unwrap();
         assert_eq!(pkt.header.packet_type, PacketType::PairRequest);
 
-        let n = encode_pair_approved(&client_id, &mac_id, &auth_token, session_id, &mut buf)
-            .unwrap();
+        let n =
+            encode_pair_approved(&client_id, &mac_id, &auth_token, session_id, &mut buf).unwrap();
         mac_sock.send_to(&buf[..n], client_addr).unwrap();
 
         let deadline = Instant::now() + Duration::from_millis(500);
@@ -1534,8 +1531,9 @@ mod tests {
             Duration::from_millis(80),
             Duration::from_millis(250),
         );
-        let client_addr =
-            approve_paired_session(&sender, &mac_sock, client_id, mac_id, auth_token, session_id);
+        let client_addr = approve_paired_session(
+            &sender, &mac_sock, client_id, mac_id, auth_token, session_id,
+        );
 
         let mut buf = [0u8; MAX_PACKET_SIZE];
         // Repeatedly exchange Heartbeat -> ControlAck well past the 80ms reconnect threshold
@@ -1678,8 +1676,9 @@ mod tests {
             Duration::from_millis(70),
             Duration::from_millis(500),
         );
-        let client_addr =
-            approve_paired_session(&sender, &mac_sock, client_id, mac_id, auth_token, session_id);
+        let client_addr = approve_paired_session(
+            &sender, &mac_sock, client_id, mac_id, auth_token, session_id,
+        );
 
         // Enter Reconnecting due to peer silence
         std::thread::sleep(Duration::from_millis(85));

@@ -116,7 +116,9 @@ impl DroidToMacEngine {
             self.telemetry.connected.store(false, Ordering::Release);
             self.telemetry.meter.reset();
             self.telemetry.drift_ppm.store(0, Ordering::Relaxed);
-            self.telemetry.buffer_fill_samples.store(0, Ordering::Relaxed);
+            self.telemetry
+                .buffer_fill_samples
+                .store(0, Ordering::Relaxed);
             self.telemetry.set_peer_addr(String::new());
             self.telemetry.set_peer_name(String::new());
             if self.session.is_some() {
@@ -203,7 +205,9 @@ impl DroidToMacEngine {
         self.telemetry
             .output_channels
             .store(stream_info.channels, Ordering::Relaxed);
-        self.telemetry.bound_port.store(bound_port, Ordering::Release);
+        self.telemetry
+            .bound_port
+            .store(bound_port, Ordering::Release);
         self.telemetry.set_state(ReceiverState::Listening);
 
         let stop_flag = Arc::new(AtomicBool::new(false));
@@ -256,7 +260,9 @@ impl DroidToMacEngine {
         }
         self.audio.stop_stream();
         self.telemetry.bound_port.store(0, Ordering::Release);
-        self.telemetry.output_sample_rate.store(0, Ordering::Relaxed);
+        self.telemetry
+            .output_sample_rate
+            .store(0, Ordering::Relaxed);
         self.telemetry.output_channels.store(0, Ordering::Relaxed);
         self.telemetry.reset_stream_stats();
         self.telemetry.set_active_device(String::new());

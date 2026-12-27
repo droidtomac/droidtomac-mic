@@ -1110,7 +1110,10 @@ mod tests {
         );
         let mut wire = [0u8; MAX_PACKET_SIZE];
         let written = encode_audio_pcm16(&header, &samples, &mut wire).expect("encode ok");
-        assert_eq!(written, HEADER_SIZE + usize::from(DEFAULT_FRAME_SAMPLES) * 2);
+        assert_eq!(
+            written,
+            HEADER_SIZE + usize::from(DEFAULT_FRAME_SAMPLES) * 2
+        );
         assert_eq!(&wire[0..4], b"DTMM");
 
         let decoded = decode_packet(&wire[..written]).expect("decode ok");
@@ -1295,8 +1298,8 @@ mod tests {
         assert_eq!(invalid.remaining_attempts, 4);
 
         // 5. PairApproved
-        let n = encode_pair_approved(&client_id, &mac_id, &auth_token, 0xDEAD_BEEF, &mut wire)
-            .unwrap();
+        let n =
+            encode_pair_approved(&client_id, &mac_id, &auth_token, 0xDEAD_BEEF, &mut wire).unwrap();
         let pkt = decode_packet(&wire[..n]).unwrap();
         let approved = PairApprovedPayload::decode(&pkt).unwrap();
         assert_eq!(approved.client_id, client_id);
@@ -1365,13 +1368,19 @@ mod tests {
         bad_len[HEADER_SIZE + 32] = 65;
         assert!(matches!(
             decode_packet(&bad_len[..n]),
-            Err(ProtocolError::InvalidNameLength { actual: 65, max: 64 })
+            Err(ProtocolError::InvalidNameLength {
+                actual: 65,
+                max: 64
+            })
         ));
 
         // Corrupt UTF-8 bytes in device name
         let mut bad_utf8 = wire;
         bad_utf8[HEADER_SIZE + 33] = 0xFF;
-        assert_eq!(decode_packet(&bad_utf8[..n]), Err(ProtocolError::InvalidUtf8));
+        assert_eq!(
+            decode_packet(&bad_utf8[..n]),
+            Err(ProtocolError::InvalidUtf8)
+        );
 
         // Non-digit PIN rejected both at encode and decode
         assert_eq!(
@@ -1391,8 +1400,7 @@ mod tests {
         ));
 
         // Invalid reject reason
-        let n_rej =
-            encode_pair_rejected(&client_id, PairRejectReason::Revoked, &mut wire).unwrap();
+        let n_rej = encode_pair_rejected(&client_id, PairRejectReason::Revoked, &mut wire).unwrap();
         let mut bad_rej = wire;
         bad_rej[HEADER_SIZE + 16] = 99;
         assert_eq!(
@@ -1401,7 +1409,8 @@ mod tests {
         );
 
         // Truncated PairApproved
-        let n_app = encode_pair_approved(&client_id, &[2u8; 16], &[3u8; 16], 77, &mut wire).unwrap();
+        let n_app =
+            encode_pair_approved(&client_id, &[2u8; 16], &[3u8; 16], 77, &mut wire).unwrap();
         assert!(matches!(
             decode_packet(&wire[..n_app - 4]),
             Err(ProtocolError::PayloadLengthMismatch { .. })

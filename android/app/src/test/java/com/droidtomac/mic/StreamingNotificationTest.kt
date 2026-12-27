@@ -99,26 +99,26 @@ class StreamingNotificationTest {
     @Test
     fun formatsCleanNotificationTitleWithoutDuplicateAppNameOrEndpointClutter() {
         assertEquals(
-            "sungbin의 MacBook Pro",
+            "작업실 MacBook Pro",
             StreamingNotificationPolicy.formatCleanNotificationTitle(
-                targetLabel = "sungbin의 MacBook Pro",
-                targetHost = "192.168.45.106",
+                targetLabel = "작업실 MacBook Pro",
+                targetHost = "192.0.2.10",
                 fallbackTitle = "마이크 연결 중",
             ),
         )
         assertEquals(
-            "sungbin의 MacBook Pro",
+            "작업실 MacBook Pro",
             StreamingNotificationPolicy.formatCleanNotificationTitle(
-                targetLabel = "sungbin의 MacBook Pro (192.168.45.106:52368)",
-                targetHost = "192.168.45.106",
+                targetLabel = "작업실 MacBook Pro (192.0.2.10:52368)",
+                targetHost = "192.0.2.10",
                 fallbackTitle = "마이크 연결 중",
             ),
         )
         assertEquals(
-            "192.168.45.106",
+            "192.0.2.10",
             StreamingNotificationPolicy.formatCleanNotificationTitle(
                 targetLabel = "",
-                targetHost = "192.168.45.106",
+                targetHost = "192.0.2.10",
                 fallbackTitle = "마이크 연결 중",
             ),
         )

@@ -334,13 +334,21 @@ mod tests {
 
         // Mute ramp should decay smoothly without abrupt jump on sample 0
         proc.process_block(&mut buf, 1.0, true);
-        assert!(buf[0] > 0.45, "first sample should ramp smoothly, got {}", buf[0]);
+        assert!(
+            buf[0] > 0.45,
+            "first sample should ramp smoothly, got {}",
+            buf[0]
+        );
         assert_eq!(buf[479], 0.0, "should reach silence well within 10ms");
 
         // Unmute ramp back to 2.0 gain (0.5 * 2.0 = 1.0, soft clipped <= 1.0)
         let mut buf2 = vec![0.8f32; 480];
         proc.process_block(&mut buf2, 2.0, false);
-        assert!(buf2[0] < 0.05, "unmute should start near 0, got {}", buf2[0]);
+        assert!(
+            buf2[0] < 0.05,
+            "unmute should start near 0, got {}",
+            buf2[0]
+        );
         for &s in &buf2 {
             assert!(s.is_finite() && (-1.0..=1.0).contains(&s));
         }

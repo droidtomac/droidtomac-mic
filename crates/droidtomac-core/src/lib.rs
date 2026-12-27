@@ -103,7 +103,9 @@ mod integration_tests {
                 let _stats = resampler.pull_block(&mut cons, &mut out_block, target_samples, true);
                 gain_proc.process_block(&mut out_block, 1.0, false);
                 meter.update_f32(&out_block);
-                assert!(out_block.iter().all(|s| s.is_finite() && (-1.0..=1.0).contains(s)));
+                assert!(out_block
+                    .iter()
+                    .all(|s| s.is_finite() && (-1.0..=1.0).contains(s)));
                 max_fill = max_fill.max(cons.filled_slots());
             }
         }

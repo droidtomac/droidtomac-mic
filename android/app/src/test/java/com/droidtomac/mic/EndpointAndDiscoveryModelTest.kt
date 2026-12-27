@@ -20,7 +20,7 @@ class EndpointAndDiscoveryModelTest {
 
     private fun sampleMac(
         serviceName: String = "DroidToMac-Mac",
-        displayName: String = "Sungbin's MacBook Pro",
+        displayName: String = "Alex's MacBook Pro",
         host: String = "192.168.1.42",
         port: Int = 51234,
         macIdHex: String? = "11111111111111111111111111111111",
@@ -40,7 +40,7 @@ class EndpointAndDiscoveryModelTest {
             "sr" to "48000".toByteArray(),
             "ch" to "1".toByteArray(),
             "frame" to "480".toByteArray(),
-            "name" to "Sungbin's MacBook Pro".toByteArray(),
+            "name" to "Alex's MacBook Pro".toByteArray(),
         )
         val mac = DiscoveredMac.fromResolvedService(
             serviceName = "DroidToMac-Mac",
@@ -48,7 +48,7 @@ class EndpointAndDiscoveryModelTest {
             port = 51234,
             txtAttributes = attrs,
         )
-        assertEquals("Sungbin's MacBook Pro", mac.displayName)
+        assertEquals("Alex's MacBook Pro", mac.displayName)
         assertEquals("aabbccddeeff00112233445566778899", mac.macIdHex)
         assertEquals("192.168.1.42:51234", mac.endpoint)
         assertEquals(48_000, mac.sampleRate)
@@ -278,7 +278,7 @@ class EndpointAndDiscoveryModelTest {
     fun autoUpdatesPortWhenSameMacIpReAdvertisesNewEphemeralPort() {
         val restartedMac = sampleMac(
             serviceName = "DroidToMac-Mac",
-            displayName = "Sungbin's MacBook Pro",
+            displayName = "Alex's MacBook Pro",
             host = "192.168.1.42",
             port = 61234,
         )
@@ -335,7 +335,7 @@ class EndpointAndDiscoveryModelTest {
 
     @Test
     fun smartConnectResolvesSingleDiscoveredMacWhenHostInputIsBlank() {
-        val single = sampleMac(displayName = "Sungbin's MacBook Pro", host = "192.168.1.42", port = 55123)
+        val single = sampleMac(displayName = "Alex's MacBook Pro", host = "192.168.1.42", port = 55123)
 
         val resolved = MacEndpointResolver.resolveConnectTarget(
             rawHost = "",
@@ -347,7 +347,7 @@ class EndpointAndDiscoveryModelTest {
         assertNotNull(resolved)
         assertEquals("192.168.1.42", resolved!!.host)
         assertEquals(55123, resolved.port)
-        assertEquals("Sungbin's MacBook Pro", resolved.label)
+        assertEquals("Alex's MacBook Pro", resolved.label)
         assertEquals(single.macIdHex, resolved.macIdHex)
         assertEquals(single, resolved.autoSelectedMac)
     }

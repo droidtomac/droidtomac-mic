@@ -54,7 +54,9 @@ pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nat
 
 /// `external fun nativeConnect(handle: Long, host: String, port: Int, sampleRate: Int): Int`
 #[no_mangle]
-pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nativeConnect<'local>(
+pub extern "system" fn Java_com_droidtomac_mic_nativebridge_DroidToMacNative_nativeConnect<
+    'local,
+>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     handle: jlong,

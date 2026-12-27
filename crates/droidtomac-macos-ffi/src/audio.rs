@@ -6,9 +6,25 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, Stream, StreamConfig, SupportedStreamConfig};
 use droidtomac_core::{AudioRingConsumer, DriftResampler, GainMuteProcessor};
 use droidtomac_protocol::DEFAULT_SAMPLE_RATE;
+#[cfg(feature = "test-null-audio")]
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
+#[cfg(feature = "test-null-audio")]
+use std::time::Duration;
+
+/// Sentinel device name accepted ONLY when the `test-null-audio` feature is enabled
+/// (dev-dependencies / integration tests on headless CI runners without BlackHole 2ch).
+/// Never compiled into release or production builds.
+#[cfg(feature = "test-null-audio")]
+pub const TEST_NULL_AUDIO_DEVICE: &str = "__droidtomac_test_null_audio__";
+
+#[cfg(feature = "test-null-audio")]
+fn env_test_null_audio_enabled() -> bool {
+    std::env::var_os("DROIDTOMAC_TEST_NULL_AUDIO")
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
 
 /// Description of an enumerated output audio device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +172,8 @@ fn pick_supported_config(device: &Device) -> Result<SupportedStreamConfig, Engin
             range.min_sample_rate().0
         };
 
-        let rate_penalty = ((target_rate as i64 - i64::from(DEFAULT_SAMPLE_RATE)).abs() / 100) as i32;
+        let rate_penalty =
+            ((target_rate as i64 - i64::from(DEFAULT_SAMPLE_RATE)).abs() / 100) as i32;
         // Prefer 2ch (BlackHole 2ch) or 1ch, avoid overly wide channel configs if 2ch exists
         let ch_score = match range.channels() {
             2 => 50,
@@ -327,7 +344,8 @@ fn build_cpal_stream(
         err_telemetry.set_last_error(format!("CoreAudio stream error: {err}"));
     };
 
-    let mut rt_state = RtCallbackState::new(consumer, Arc::clone(&telemetry), sample_rate, channels);
+    let mut rt_state =
+        RtCallbackState::new(consumer, Arc::clone(&telemetry), sample_rate, channels);
 
     let stream = match sample_format {
         SampleFormat::F32 => device.build_output_stream(
@@ -370,6 +388,87 @@ fn build_cpal_stream(
     ))
 }
 
+#[cfg(feature = "test-null-audio")]
+struct NullAudioStream {
+    stop_flag: Arc<AtomicBool>,
+    join_handle: Option<JoinHandle<()>>,
+}
+
+#[cfg(feature = "test-null-audio")]
+impl NullAudioStream {
+    fn start(
+        consumer: AudioRingConsumer,
+        telemetry: Arc<SharedTelemetry>,
+    ) -> Result<(Self, ActiveStreamInfo), EngineError> {
+        let sample_rate = DEFAULT_SAMPLE_RATE;
+        let channels: u16 = 2;
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop_flag);
+
+        let join_handle = thread::Builder::new()
+            .name("droidtomac-null-audio".to_string())
+            .spawn(move || {
+                let mut rt_state = RtCallbackState::new(consumer, telemetry, sample_rate, channels);
+                // 10 ms @ 48 kHz stereo = 480 frames * 2 channels = 960 samples
+                let mut sink_buf = vec![0.0f32; 960];
+                while !thread_stop.load(Ordering::Acquire) {
+                    rt_state.write_f32(&mut sink_buf);
+                    thread::sleep(Duration::from_millis(10));
+                }
+            })
+            .map_err(|e| EngineError::AudioInit(format!("failed to spawn test null audio: {e}")))?;
+
+        Ok((
+            Self {
+                stop_flag,
+                join_handle: Some(join_handle),
+            },
+            ActiveStreamInfo {
+                device_name: "BlackHole 2ch (Test Null Sink)".to_string(),
+                sample_rate,
+                channels,
+            },
+        ))
+    }
+}
+
+#[cfg(feature = "test-null-audio")]
+impl Drop for NullAudioStream {
+    fn drop(&mut self) {
+        self.stop_flag.store(true, Ordering::Release);
+        if let Some(handle) = self.join_handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Held for RAII `Drop` semantics so the active audio stream stays alive until stopped.
+#[allow(dead_code)]
+enum ActiveStream {
+    Cpal(Stream),
+    #[cfg(feature = "test-null-audio")]
+    Null(NullAudioStream),
+}
+
+fn build_audio_stream(
+    requested_device: Option<&str>,
+    consumer: AudioRingConsumer,
+    telemetry: Arc<SharedTelemetry>,
+) -> Result<(ActiveStream, ActiveStreamInfo), EngineError> {
+    #[cfg(feature = "test-null-audio")]
+    {
+        let explicit_null = requested_device == Some(TEST_NULL_AUDIO_DEVICE);
+        let env_null = requested_device.is_none() && env_test_null_audio_enabled();
+        if explicit_null || env_null {
+            let (null_stream, info) = NullAudioStream::start(consumer, telemetry)?;
+            return Ok((ActiveStream::Null(null_stream), info));
+        }
+    }
+
+    let (stream, info) = build_cpal_stream(requested_device, consumer, telemetry)?;
+    Ok((ActiveStream::Cpal(stream), info))
+}
+
 enum AudioCommand {
     Start {
         requested_device: Option<String>,
@@ -394,7 +493,7 @@ impl AudioOutputController {
         let join_handle = thread::Builder::new()
             .name("droidtomac-audio-ctl".to_string())
             .spawn(move || {
-                let mut active_stream: Option<Stream> = None;
+                let mut active_stream: Option<ActiveStream> = None;
                 while let Ok(cmd) = cmd_rx.recv() {
                     match cmd {
                         AudioCommand::Start {
@@ -402,7 +501,7 @@ impl AudioOutputController {
                             consumer,
                             reply,
                         } => {
-                            let res = build_cpal_stream(
+                            let res = build_audio_stream(
                                 requested_device.as_deref(),
                                 consumer,
                                 Arc::clone(&telemetry),
@@ -457,7 +556,11 @@ impl AudioOutputController {
 
     pub fn stop_stream(&self) {
         let (reply_tx, reply_rx) = mpsc::channel();
-        if self.cmd_tx.send(AudioCommand::Stop { reply: reply_tx }).is_ok() {
+        if self
+            .cmd_tx
+            .send(AudioCommand::Stop { reply: reply_tx })
+            .is_ok()
+        {
             let _ = reply_rx.recv();
         }
     }
@@ -519,10 +622,7 @@ mod tests {
             select_device_index(&devices, Some("blackhole 2ch")).unwrap(),
             1
         );
-        assert_eq!(
-            select_device_index(&devices, Some("Speakers")).unwrap(),
-            0
-        );
+        assert_eq!(select_device_index(&devices, Some("Speakers")).unwrap(), 0);
         assert!(matches!(
             select_device_index(&devices, Some("NonExistent Device")),
             Err(EngineError::DeviceNotFound(_))

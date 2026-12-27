@@ -162,8 +162,9 @@ object DroidToMacNative {
 - **Pairing polling:** Call `nativePollPairing` every ~100–200 ms on a background/IO coroutine during pairing (and optionally every ~500 ms alongside `nativeSendHeartbeat` while streaming to catch mid-stream revocation).
 - **Reuse buffers:** Allocate one `ShortArray(960)` (or `AudioRecord.getMinBufferSize(...) / 2`) for capture, one `FloatArray(5)` for telemetry polling, and one `Array(2) { "" }` for `nativePollPairing`.
 - **Lifecycle:** Ensure all capture threads have stopped calling `nativeSendPcm16` before invoking `nativeDestroy(handle)`.
-- **Android Build (16 KB ELF aligned):** Cross-compile with NDK API 26+ (`aarch64-linux-android26-clang`):
+- **Android Build (16 KB ELF aligned):** Cross-compile with NDK API 26+ (`aarch64-linux-android26-clang`, using `darwin-x86_64` on macOS or `linux-x86_64` on Linux):
   ```sh
-  CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android26-clang" \
+  NDK_HOST_TAG="$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64" # darwin-x86_64 or linux-x86_64
+  CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/${NDK_HOST_TAG}/bin/aarch64-linux-android26-clang" \
     cargo build -p droidtomac-android-ffi --release --target aarch64-linux-android
   ```

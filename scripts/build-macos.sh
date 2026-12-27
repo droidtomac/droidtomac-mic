@@ -12,10 +12,22 @@ APP_ICON_SRC="$RESOURCES_SRC/AppIcon.icns"
 INCLUDE_DIR="$ROOT_DIR/include"
 SWIFT_SOURCES=("$ROOT_DIR"/macos/Sources/*.swift)
 
-MACOS_DEPLOYMENT_TARGET="13.0"
-SDK_PATH="$(xcrun --show-sdk-path --sdk macosx)"
+# Match LSMinimumSystemVersion in macos/Info.plist across Rust and Swift for both x86_64 & arm64.
+MACOS_DEPLOYMENT_TARGET="${MACOS_DEPLOYMENT_TARGET:-13.0}"
+export MACOSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET"
 
-echo "==> [1/6] Building Rust static library (droidtomac-macos-ffi) for x86_64 and aarch64..."
+# Signing identity: defaults to ad-hoc ("-"); set CODESIGN_IDENTITY to a Developer ID
+# Application certificate to produce a hardened-runtime signed bundle.
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+
+SDK_PATH="$(xcrun --show-sdk-path --sdk macosx)"
+PLIST_MIN_VER="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$INFO_PLIST_SRC")"
+if [[ "$PLIST_MIN_VER" != "$MACOS_DEPLOYMENT_TARGET" ]]; then
+    echo "ERROR: MACOS_DEPLOYMENT_TARGET ($MACOS_DEPLOYMENT_TARGET) != Info.plist LSMinimumSystemVersion ($PLIST_MIN_VER)" >&2
+    exit 1
+fi
+
+echo "==> [1/6] Building Rust static library (droidtomac-macos-ffi) for x86_64 and aarch64 (macOS ${MACOS_DEPLOYMENT_TARGET}+)..."
 (
     cd "$ROOT_DIR"
     cargo build --release -p droidtomac-macos-ffi --target x86_64-apple-darwin
@@ -97,16 +109,38 @@ done
 # Clean intermediate single-arch binaries
 rm -rf "$BUILD_TMP_DIR"
 
-echo "==> [5/6] Ad-hoc signing dist/DroidToMac Mic.app..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
+    echo "==> [5/6] Ad-hoc signing dist/DroidToMac Mic.app..."
+    codesign --force --deep --sign - "$APP_BUNDLE"
+else
+    echo "==> [5/6] Signing dist/DroidToMac Mic.app with Developer ID (${CODESIGN_IDENTITY})..."
+    codesign --force --deep --options runtime --timestamp --sign "$CODESIGN_IDENTITY" "$APP_BUNDLE"
+fi
 
-echo "==> [6/6] Verifying Universal Binary architectures, code signature, and smoke test..."
-LIPO_OUT="$(lipo -info "$APP_BIN")"
-echo "    $LIPO_OUT"
-if [[ "$LIPO_OUT" != *"x86_64"* ]] || [[ "$LIPO_OUT" != *"arm64"* ]]; then
-    echo "ERROR: Expected both x86_64 and arm64 architectures in $APP_BIN" >&2
+echo "==> [6/6] Verifying Universal Binary (x86_64 + arm64), deployment targets, dylibs, signature, and smoke test..."
+ARCHS="$(lipo -archs "$APP_BIN")"
+echo "    Architectures: $ARCHS"
+if [[ "$ARCHS" != *"x86_64"* ]] || [[ "$ARCHS" != *"arm64"* ]]; then
+    echo "ERROR: Expected both x86_64 and arm64 architectures in $APP_BIN (got: $ARCHS)" >&2
     exit 1
 fi
+
+for arch in x86_64 arm64; do
+    MINOS="$(otool -arch "$arch" -l "$APP_BIN" | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{print $2; exit}')"
+    echo "    [${arch}] LC_BUILD_VERSION minos=${MINOS}"
+    if [[ "$MINOS" != "$MACOS_DEPLOYMENT_TARGET" ]]; then
+        echo "ERROR: Expected minos=${MACOS_DEPLOYMENT_TARGET} for ${arch}, got '${MINOS}'" >&2
+        exit 1
+    fi
+
+    NON_SYSTEM_DYLIBS="$(otool -arch "$arch" -L "$APP_BIN" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/System/Library/|/usr/lib/)' || true)"
+    if [[ -n "$NON_SYSTEM_DYLIBS" ]]; then
+        echo "ERROR: Non-system dylib dependency detected in ${arch} slice:" >&2
+        printf '%s\n' "$NON_SYSTEM_DYLIBS" >&2
+        exit 1
+    fi
+    echo "    [${arch}] Dynamic libraries: Apple system frameworks/libraries only"
+done
 
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 "$APP_BIN" --smoke-test

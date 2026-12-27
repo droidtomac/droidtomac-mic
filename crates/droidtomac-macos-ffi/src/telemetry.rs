@@ -116,9 +116,9 @@ impl Default for SharedTelemetry {
 impl SharedTelemetry {
     pub fn new() -> Self {
         let initial_target_ms: f32 = droidtomac_core::DEFAULT_INITIAL_TARGET_MS;
-        let initial_target_samples =
-            ((f64::from(initial_target_ms) / 1000.0) * f64::from(DEFAULT_SAMPLE_RATE)).round()
-                as u32;
+        let initial_target_samples = ((f64::from(initial_target_ms) / 1000.0)
+            * f64::from(DEFAULT_SAMPLE_RATE))
+        .round() as u32;
         Self {
             state: AtomicU32::new(ReceiverState::Idle as u32),
             bound_port: AtomicU16::new(0),

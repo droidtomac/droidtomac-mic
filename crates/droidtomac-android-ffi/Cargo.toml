@@ -2,7 +2,14 @@
 name = "droidtomac-android-ffi"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Android JNI cdylib UDP audio sender and pairing client for DroidToMac Mic"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

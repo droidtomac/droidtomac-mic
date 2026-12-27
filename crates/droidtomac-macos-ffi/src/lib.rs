@@ -157,7 +157,10 @@ unsafe fn parse_required_hex16(ptr: *const c_char, allow_zero: bool) -> Result<[
 
 fn fill_stats(telemetry: &SharedTelemetry, out: &mut DroidToMacStats) {
     let levels = telemetry.meter.snapshot();
-    let input_sr = telemetry.input_sample_rate.load(Ordering::Relaxed).max(8_000);
+    let input_sr = telemetry
+        .input_sample_rate
+        .load(Ordering::Relaxed)
+        .max(8_000);
     let fill_samples = telemetry.buffer_fill_samples.load(Ordering::Relaxed);
     let buffer_ms = (fill_samples as f32 / input_sr as f32) * 1000.0;
     let (active_device, peer_addr, peer_name, last_error) = telemetry.strings_snapshot();
@@ -175,9 +178,7 @@ fn fill_stats(telemetry: &SharedTelemetry, out: &mut DroidToMacStats) {
     out.packets_lost = telemetry.packets_lost.load(Ordering::Relaxed);
     out.packets_reordered = telemetry.packets_reordered.load(Ordering::Relaxed);
     out.audio_underruns = telemetry.audio_underruns.load(Ordering::Relaxed);
-    out.rejected_untrusted_packets = telemetry
-        .rejected_untrusted_packets
-        .load(Ordering::Relaxed);
+    out.rejected_untrusted_packets = telemetry.rejected_untrusted_packets.load(Ordering::Relaxed);
     out.jitter_ms = f32::from_bits(telemetry.jitter_ms_bits.load(Ordering::Relaxed));
     out.buffer_ms = buffer_ms;
     out.target_buffer_ms = f32::from_bits(telemetry.target_ms_bits.load(Ordering::Relaxed));
@@ -281,11 +282,7 @@ pub unsafe extern "C" fn droidtomac_get_bound_port(handle: *const DroidToMacHand
         return 0;
     }
     catch_unwind(AssertUnwindSafe(|| {
-        (*handle)
-            .engine
-            .lock()
-            .map(|e| e.bound_port())
-            .unwrap_or(0)
+        (*handle).engine.lock().map(|e| e.bound_port()).unwrap_or(0)
     }))
     .unwrap_or(0)
 }
@@ -635,7 +632,9 @@ pub unsafe extern "C" fn droidtomac_get_stats(
 /// # Safety
 /// `out_list` must be a valid non-null pointer.
 #[no_mangle]
-pub unsafe extern "C" fn droidtomac_list_output_devices(out_list: *mut DroidToMacDeviceList) -> i32 {
+pub unsafe extern "C" fn droidtomac_list_output_devices(
+    out_list: *mut DroidToMacDeviceList,
+) -> i32 {
     if out_list.is_null() {
         return DROIDTOMAC_ERR_NULL_PTR;
     }
@@ -772,7 +771,10 @@ mod tests {
             assert!(!handle.is_null());
 
             // Verify gain validation
-            assert_eq!(droidtomac_set_gain(handle, -1.0), DROIDTOMAC_ERR_INVALID_ARG);
+            assert_eq!(
+                droidtomac_set_gain(handle, -1.0),
+                DROIDTOMAC_ERR_INVALID_ARG
+            );
             assert_eq!(droidtomac_set_gain(handle, 1.25), DROIDTOMAC_OK);
             assert_eq!(droidtomac_set_mute(handle, false), DROIDTOMAC_OK);
 
@@ -802,7 +804,10 @@ mod tests {
                 droidtomac_destroy(handle);
                 return;
             }
-            assert_eq!(start_rc, DROIDTOMAC_OK, "expected BlackHole 2ch start to succeed");
+            assert_eq!(
+                start_rc, DROIDTOMAC_OK,
+                "expected BlackHole 2ch start to succeed"
+            );
 
             let port = droidtomac_get_bound_port(handle);
             assert!(port > 0, "expected OS-assigned UDP port > 0");
