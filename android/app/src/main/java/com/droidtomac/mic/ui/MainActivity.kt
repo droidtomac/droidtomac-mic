@@ -5,6 +5,8 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -25,6 +27,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +46,7 @@ import com.droidtomac.mic.R
 import com.droidtomac.mic.databinding.ActivityMainBinding
 import com.droidtomac.mic.databinding.DialogPairPinBinding
 import com.droidtomac.mic.databinding.SheetMacSettingsBinding
+import com.droidtomac.mic.databinding.SheetMacSetupGuideBinding
 import com.droidtomac.mic.discovery.MdnsMacDiscovery
 import com.droidtomac.mic.model.ConnectionState
 import com.droidtomac.mic.model.DiscoveredMac
@@ -94,6 +98,7 @@ class MainActivity : AppCompatActivity() {
 
     private var activeSheetDialog: BottomSheetDialog? = null
     private var activeSheetBinding: SheetMacSettingsBinding? = null
+    private var activeSetupGuideDialog: BottomSheetDialog? = null
 
     private var activePinDialog: AppCompatDialog? = null
     private var activePinBinding: DialogPairPinBinding? = null
@@ -228,6 +233,8 @@ class MainActivity : AppCompatActivity() {
         muteButtonAnimator?.cancel()
         muteButtonAnimator = null
         dismissPinDialogProgrammatically()
+        activeSetupGuideDialog?.dismiss()
+        activeSetupGuideDialog = null
         activeSheetDialog?.dismiss()
         activeSheetDialog = null
         activeSheetBinding = null
@@ -254,6 +261,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupButtons() {
         binding.buttonMacSelector.setOnClickListener {
             showMacSettingsSheet(expandManual = false)
+        }
+        binding.buttonMacSetupPrompt.setOnClickListener {
+            showMacSetupGuideSheet()
         }
         binding.buttonReadinessAction.setOnClickListener {
             when (currentReadinessBanner) {
@@ -465,6 +475,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        sheetBinding.layoutMacSetupGuideRow.setOnClickListener {
+            dialog.dismiss()
+            showMacSetupGuideSheet()
+        }
+
         sheetBinding.buttonLangSystem.setOnClickListener { applyLanguageFromSheet(AppLanguage.SYSTEM) }
         sheetBinding.buttonLangKo.setOnClickListener { applyLanguageFromSheet(AppLanguage.KOREAN) }
         sheetBinding.buttonLangEn.setOnClickListener { applyLanguageFromSheet(AppLanguage.ENGLISH) }
@@ -488,6 +503,72 @@ class MainActivity : AppCompatActivity() {
         updateSheetSetupChecklist(snapshot)
 
         dialog.show()
+    }
+
+    private fun showMacSetupGuideSheet() {
+        activeSetupGuideDialog?.let { existing ->
+            if (existing.isShowing) return
+        }
+
+        val dialog = BottomSheetDialog(this, R.style.ThemeOverlay_DroidToMac_BottomSheet)
+        val guideBinding = SheetMacSetupGuideBinding.inflate(layoutInflater)
+        dialog.setContentView(guideBinding.root)
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
+
+        attachPressScale(guideBinding.buttonSendSetupLink, pressedScale = 0.988f)
+        attachPressScale(guideBinding.buttonCopySetupLink, pressedScale = 0.988f)
+
+        guideBinding.buttonSendSetupLink.setOnClickListener {
+            shareMacSetupLink()
+        }
+        guideBinding.buttonCopySetupLink.setOnClickListener {
+            copyMacSetupLink(guideBinding)
+        }
+
+        dialog.setOnDismissListener {
+            if (activeSetupGuideDialog === dialog) {
+                activeSetupGuideDialog = null
+            }
+        }
+
+        activeSetupGuideDialog = dialog
+        dialog.show()
+    }
+
+    private fun shareMacSetupLink() {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.app_name))
+            putExtra(Intent.EXTRA_TEXT, MacSetupGuidePolicy.MAC_SETUP_URL)
+        }
+        val chooser = Intent.createChooser(
+            shareIntent,
+            getString(R.string.mac_setup_share_chooser_title),
+        )
+        runCatching { startActivity(chooser) }
+    }
+
+    private fun copyMacSetupLink(guideBinding: SheetMacSetupGuideBinding) {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(
+            ClipData.newPlainText(
+                getString(R.string.app_name),
+                MacSetupGuidePolicy.MAC_SETUP_URL,
+            ),
+        )
+        guideBinding.buttonCopySetupLink.setText(R.string.mac_setup_link_copied)
+        guideBinding.buttonCopySetupLink.removeCallbacks(resetCopyLabelRunnable)
+        guideBinding.buttonCopySetupLink.postDelayed(resetCopyLabelRunnable, 1_800L)
+        Toast.makeText(this, R.string.mac_setup_link_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private val resetCopyLabelRunnable = Runnable {
+        val dialog = activeSetupGuideDialog ?: return@Runnable
+        if (!dialog.isShowing) return@Runnable
+        dialog.findViewById<com.google.android.material.button.MaterialButton>(
+            R.id.buttonCopySetupLink,
+        )?.setText(R.string.mac_setup_action_copy_link)
     }
 
     private fun applySheetManualExpanded(expanded: Boolean) {
@@ -927,13 +1008,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 4. Centerpiece Colored Vertical Equalizer
+        // 4. Centerpiece Colored Vertical Equalizer + Zero-Jump Idle Mac Setup Link
         binding.levelMeterView.updateState(
             rmsLinear = snapshot.rms,
             peakLinear = snapshot.peak,
             isLive = snapshot.connectionState == ConnectionState.CONNECTED,
             isMuted = snapshot.isMuted,
         )
+        val showIdleSetupPrompt = MacSetupGuidePolicy.shouldShowIdlePrompt(
+            hasDiscoveredMac = macDiscovery.discoveredMacs.value.isNotEmpty(),
+            hasManualHost = hasValidManualHost(),
+            isStreamingOrConnecting = snapshot.isStreamingOrConnecting,
+        )
+        binding.buttonMacSetupPrompt.visibility =
+            if (showIdleSetupPrompt) View.VISIBLE else View.GONE
 
         // 5. Bottom Tactile Action Bar
         val active = snapshot.isStreamingOrConnecting
@@ -1030,6 +1118,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPinDialog(snapshot: StreamingSnapshot) {
         dismissPinDialogProgrammatically()
+        activeSetupGuideDialog?.dismiss()
         activeSheetDialog?.dismiss()
 
         val dialog = AppCompatDialog(this)

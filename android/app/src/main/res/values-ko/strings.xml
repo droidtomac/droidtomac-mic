@@ -49,6 +49,20 @@
     <string name="discovery_empty">Mac에서 DroidToMac Mic 앱을 열면 자동으로 나타납니다.</string>
     <string name="discovery_refresh">새로고침</string>
 
+    <string name="mac_setup_idle_prompt">Mac 앱이 아직 없나요? 설치 안내 →</string>
+    <string name="mac_setup_sheet_row">Mac 앱 설치 안내</string>
+    <string name="mac_setup_title">Mac 환경 설정</string>
+    <string name="mac_setup_step1_title">BlackHole 2ch 설치</string>
+    <string name="mac_setup_step1_detail">brew install blackhole-2ch 또는 공식 설치 파일 (existential.audio/blackhole)</string>
+    <string name="mac_setup_step2_title">Mac용 DroidToMac Mic 실행</string>
+    <string name="mac_setup_step2_detail">Intel · Apple Silicon 공용 (droidtomac.github.io/droidtomac-mic)</string>
+    <string name="mac_setup_step3_title">같은 Wi-Fi에서 4자리 PIN 연결</string>
+    <string name="mac_setup_step3_detail">Mac 사운드 입력을 BlackHole 2ch로 선택</string>
+    <string name="mac_setup_action_send_link">Mac으로 링크 보내기</string>
+    <string name="mac_setup_action_copy_link">링크 복사</string>
+    <string name="mac_setup_link_copied">링크가 복사되었습니다</string>
+    <string name="mac_setup_share_chooser_title">Mac 설치 링크 보내기</string>
+
     <string name="section_manual_connect">IP · 포트 직접 입력</string>
     <string name="hint_host">Mac IP 주소</string>
     <string name="hint_port">포트</string>

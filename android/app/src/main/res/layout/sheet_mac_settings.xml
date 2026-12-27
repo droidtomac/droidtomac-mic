@@ -255,6 +255,43 @@
             android:layout_marginHorizontal="24dp"
             android:background="@color/hairline_subtle" />
 
+        <!-- Section: Mac Setup Guide (always accessible hairline action row) -->
+        <LinearLayout
+            android:id="@+id/layoutMacSetupGuideRow"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="4dp"
+            android:background="@drawable/bg_ripple_row_subtle"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/mac_setup_sheet_row"
+                android:textColor="@color/ink_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_chevron_right"
+                app:tint="@color/ink_tertiary" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginHorizontal="24dp"
+            android:background="@color/hairline_subtle" />
+
         <!-- Section 3: App Language Selector -->
         <LinearLayout
             android:layout_width="match_parent"

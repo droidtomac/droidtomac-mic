@@ -235,6 +235,8 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:paddingHorizontal="20dp">
 
         <com.droidtomac.mic.ui.LevelMeterView
@@ -243,6 +245,25 @@
             android:layout_height="208dp"
             android:layout_gravity="center"
             android:contentDescription="@string/equalizer_cd" />
+
+        <!-- Subtle 1-line zero-jump setup guide entry point (ONLY shown in idle no-Mac state) -->
+        <TextView
+            android:id="@+id/buttonMacSetupPrompt"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/bg_ripple_pill_subtle"
+            android:clickable="true"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="14dp"
+            android:text="@string/mac_setup_idle_prompt"
+            android:textColor="@color/ink_secondary"
+            android:textSize="13sp"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- Bottom Tactile Action Bar (fixed height, unclipped press scale & ripples) -->
