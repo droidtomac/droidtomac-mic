@@ -7,7 +7,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_VARIANT="debug"
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --release)
+    --release|--bundle)
       BUILD_VARIANT="release"
       shift
       ;;
@@ -16,8 +16,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--debug|--release]"
-      echo "Cross-compiles libdroidtomac_android_ffi.so (16KB ELF aligned), runs JVM tests, and assembles the arm64-v8a APK."
+      echo "Usage: $0 [--debug|--release|--bundle]"
+      echo "Cross-compiles libdroidtomac_android_ffi.so (16KB ELF aligned), runs JVM tests, and assembles arm64-v8a APK (+ AAB for --release/--bundle)."
       exit 0
       ;;
     *)
@@ -90,6 +90,48 @@ detect_ndk_host_tag() {
   esac
 }
 
+find_build_tool() {
+  local tool_name="$1"
+  if [[ -d "${ANDROID_HOME}/build-tools" ]]; then
+    local ver candidate
+    while IFS= read -r ver; do
+      candidate="${ANDROID_HOME}/build-tools/${ver}/${tool_name}"
+      if [[ -x "${candidate}" ]]; then
+        printf '%s\n' "${candidate}"
+        return
+      fi
+    done < <(ls -1 "${ANDROID_HOME}/build-tools" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr)
+  fi
+  printf '%s\n' ""
+}
+
+verify_elf_16kb() {
+  local so_path="$1"
+  local label="$2"
+  local elf_headers load_lines line align align_dec
+  elf_headers="$("${LLVM_READELF}" -l "${so_path}")"
+  load_lines="$(printf '%s\n' "${elf_headers}" | awk '$1 == "LOAD" { print }')"
+  if [[ -z "${load_lines}" ]]; then
+    echo "ERROR: No ELF LOAD segments found in ${label} (${so_path})" >&2
+    exit 1
+  fi
+
+  printf '%s\n' "${load_lines}"
+  while IFS= read -r line; do
+    align="$(printf '%s\n' "${line}" | awk '{ print $NF }')"
+    if [[ ! "${align}" =~ ^(0x[0-9a-fA-F]+|[0-9]+)$ ]]; then
+      echo "ERROR: Could not parse ELF LOAD alignment '${align}' in ${label}: ${line}" >&2
+      exit 1
+    fi
+    align_dec=$(( align ))
+    if (( align_dec < 16384 || align_dec % 16384 != 0 )); then
+      echo "ERROR: ELF LOAD segment alignment ${align} (${align_dec} bytes) in ${label} is not 16KB-aligned (>= 0x4000): ${line}" >&2
+      exit 1
+    fi
+  done <<< "${load_lines}"
+  echo "OK: All ELF LOAD segments in ${label} are >= 16KB (0x4000) aligned."
+}
+
 export JAVA_HOME="$(detect_java_home)"
 export ANDROID_HOME="$(detect_android_home)"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
@@ -133,6 +175,9 @@ if [[ ! -x "${LLVM_READELF}" ]]; then
   exit 1
 fi
 
+TMP_VERIFY_DIR="$(mktemp -d)"
+trap 'rm -rf "${TMP_VERIFY_DIR}"' EXIT
+
 echo "==> [1/5] Building Rust JNI library (droidtomac-android-ffi, arm64-v8a release, host=${NDK_HOST_TAG})..."
 cd "${REPO_ROOT}"
 cargo build -p droidtomac-android-ffi --release --target aarch64-linux-android
@@ -147,27 +192,7 @@ if [[ ! -f "${RUST_SO}" ]]; then
 fi
 
 echo "==> [2/5] Verifying 16KB ELF LOAD segment alignment on ${RUST_SO}..."
-ELF_PROGRAM_HEADERS="$("${LLVM_READELF}" -l "${RUST_SO}")"
-LOAD_LINES="$(printf '%s\n' "${ELF_PROGRAM_HEADERS}" | awk '$1 == "LOAD" { print }')"
-if [[ -z "${LOAD_LINES}" ]]; then
-  echo "ERROR: No ELF LOAD segments found in ${RUST_SO}" >&2
-  exit 1
-fi
-
-printf '%s\n' "${LOAD_LINES}"
-while IFS= read -r line; do
-  align="$(printf '%s\n' "${line}" | awk '{ print $NF }')"
-  if [[ ! "${align}" =~ ^(0x[0-9a-fA-F]+|[0-9]+)$ ]]; then
-    echo "ERROR: Could not parse ELF LOAD alignment '${align}' in: ${line}" >&2
-    exit 1
-  fi
-  align_dec=$(( align ))
-  if (( align_dec < 16384 || align_dec % 16384 != 0 )); then
-    echo "ERROR: ELF LOAD segment alignment ${align} (${align_dec} bytes) is not 16KB-aligned (>= 0x4000): ${line}" >&2
-    exit 1
-  fi
-done <<< "${LOAD_LINES}"
-echo "OK: All ELF LOAD segments are >= 16KB (0x4000) aligned."
+verify_elf_16kb "${RUST_SO}" "Rust .so"
 
 echo "==> [3/5] Staging libdroidtomac_android_ffi.so into jniLibs/arm64-v8a..."
 mkdir -p "${JNILIBS_DIR}"
@@ -177,22 +202,31 @@ cp -f "${RUST_SO}" "${JNILIBS_SO}"
 DIST_DIR="${REPO_ROOT}/dist"
 mkdir -p "${DIST_DIR}"
 
+OUT_AAB=""
 if [[ "${BUILD_VARIANT}" == "release" ]]; then
-  echo "==> [4/5] Running Android JVM unit tests (:app:testDebugUnitTest) and assembling arm64-v8a release APK (:app:assembleRelease)..."
+  echo "==> [4/5] Running Android JVM unit tests (:app:testDebugUnitTest), release APK (:app:assembleRelease), and Play bundle (:app:bundleRelease)..."
   cd "${REPO_ROOT}/android"
-  ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+  ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease --no-daemon
 
-  RELEASE_DIR="${REPO_ROOT}/android/app/build/outputs/apk/release"
-  if [[ -f "${RELEASE_DIR}/app-release.apk" ]]; then
-    BUILT_APK="${RELEASE_DIR}/app-release.apk"
+  RELEASE_APK_DIR="${REPO_ROOT}/android/app/build/outputs/apk/release"
+  RELEASE_AAB="${REPO_ROOT}/android/app/build/outputs/bundle/release/app-release.aab"
+  if [[ -f "${RELEASE_APK_DIR}/app-release.apk" ]]; then
+    BUILT_APK="${RELEASE_APK_DIR}/app-release.apk"
     OUT_APK="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-release.apk"
-  elif [[ -f "${RELEASE_DIR}/app-release-unsigned.apk" ]]; then
-    BUILT_APK="${RELEASE_DIR}/app-release-unsigned.apk"
+    OUT_AAB="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-release.aab"
+  elif [[ -f "${RELEASE_APK_DIR}/app-release-unsigned.apk" ]]; then
+    BUILT_APK="${RELEASE_APK_DIR}/app-release-unsigned.apk"
     OUT_APK="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-release-unsigned.apk"
+    OUT_AAB="${DIST_DIR}/droidtomac-mic-android-arm64-v8a-release-unsigned.aab"
   else
-    echo "ERROR: Expected release APK not found under ${RELEASE_DIR}" >&2
+    echo "ERROR: Expected release APK not found under ${RELEASE_APK_DIR}" >&2
     exit 1
   fi
+  if [[ ! -f "${RELEASE_AAB}" ]]; then
+    echo "ERROR: Expected release AAB not found: ${RELEASE_AAB}" >&2
+    exit 1
+  fi
+  cp -f "${RELEASE_AAB}" "${OUT_AAB}"
 else
   echo "==> [4/5] Running Android JVM unit tests (:app:testDebugUnitTest) and assembling arm64-v8a debug APK (:app:assembleDebug)..."
   cd "${REPO_ROOT}/android"
@@ -208,27 +242,19 @@ fi
 
 cp -f "${BUILT_APK}" "${OUT_APK}"
 
-echo "==> [5/5] Verifying native .so packaging and 16KB APK alignment inside ${OUT_APK}..."
+echo "==> [5/5] Verifying native .so packaging, 16KB alignment, and R8 JNI preservation..."
 APK_LISTING="$(unzip -l "${OUT_APK}")"
 MATCHED_SO="$(printf '%s\n' "${APK_LISTING}" | grep -F "lib/arm64-v8a/libdroidtomac_android_ffi.so" || true)"
 if [[ -z "${MATCHED_SO}" ]]; then
   echo "ERROR: lib/arm64-v8a/libdroidtomac_android_ffi.so is NOT packaged inside ${OUT_APK}!" >&2
   exit 1
 fi
-
 printf '%s\n' "${MATCHED_SO}"
 
-ZIPALIGN="${ZIPALIGN:-}"
-if [[ -z "${ZIPALIGN}" && -d "${ANDROID_HOME}/build-tools" ]]; then
-  while IFS= read -r ver; do
-    candidate="${ANDROID_HOME}/build-tools/${ver}/zipalign"
-    if [[ -x "${candidate}" ]]; then
-      ZIPALIGN="${candidate}"
-      break
-    fi
-  done < <(ls -1 "${ANDROID_HOME}/build-tools" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr)
-fi
+unzip -p "${OUT_APK}" "lib/arm64-v8a/libdroidtomac_android_ffi.so" > "${TMP_VERIFY_DIR}/apk_libdroidtomac.so"
+verify_elf_16kb "${TMP_VERIFY_DIR}/apk_libdroidtomac.so" "APK lib/arm64-v8a/libdroidtomac_android_ffi.so"
 
+ZIPALIGN="${ZIPALIGN:-$(find_build_tool zipalign)}"
 if [[ -n "${ZIPALIGN}" && -x "${ZIPALIGN}" ]]; then
   ZIPALIGN_HELP="$("${ZIPALIGN}" 2>&1 || true)"
   if [[ "${ZIPALIGN_HELP}" == *"-P <pagesize_kb>"* ]]; then
@@ -246,5 +272,67 @@ else
   echo "WARN: zipalign not found under ${ANDROID_HOME}/build-tools; skipping 16KB APK zipalign check." >&2
 fi
 
+if [[ -n "${OUT_AAB}" ]]; then
+  echo "Verifying AAB native .so packaging and 16KB ELF alignment inside ${OUT_AAB}..."
+  AAB_LISTING="$(unzip -l "${OUT_AAB}")"
+  AAB_MATCHED_SO="$(printf '%s\n' "${AAB_LISTING}" | grep -F "base/lib/arm64-v8a/libdroidtomac_android_ffi.so" || true)"
+  if [[ -z "${AAB_MATCHED_SO}" ]]; then
+    echo "ERROR: base/lib/arm64-v8a/libdroidtomac_android_ffi.so is NOT packaged inside ${OUT_AAB}!" >&2
+    exit 1
+  fi
+  printf '%s\n' "${AAB_MATCHED_SO}"
+
+  unzip -p "${OUT_AAB}" "base/lib/arm64-v8a/libdroidtomac_android_ffi.so" > "${TMP_VERIFY_DIR}/aab_libdroidtomac.so"
+  verify_elf_16kb "${TMP_VERIFY_DIR}/aab_libdroidtomac.so" "AAB base/lib/arm64-v8a/libdroidtomac_android_ffi.so"
+
+  echo "Verifying R8 preserved DroidToMacNative JNI methods in release build..."
+  REQUIRED_JNI_METHODS=(
+    "nativeCreate"
+    "nativeDestroy"
+    "nativeConnect"
+    "nativeStartPairing"
+    "nativeSubmitPairPin"
+    "nativePollPairing"
+    "nativeDisconnect"
+    "nativeSetMuted"
+    "nativeSendPcm16"
+    "nativeSendHeartbeat"
+    "nativeGetStats"
+  )
+
+  DEXDUMP="${DEXDUMP:-$(find_build_tool dexdump)}"
+  MAPPING_FILE="${REPO_ROOT}/android/app/build/outputs/mapping/release/mapping.txt"
+  if [[ -n "${DEXDUMP}" && -x "${DEXDUMP}" ]]; then
+    DEX_CLASS_DUMP="${TMP_VERIFY_DIR}/droidtomac_native_dex.txt"
+    "${DEXDUMP}" "${OUT_APK}" 2>/dev/null \
+      | awk "/Class descriptor  : 'Lcom\/droidtomac\/mic\/nativebridge\/DroidToMacNative;'/,/^Class #[0-9]+/" \
+      > "${DEX_CLASS_DUMP}" || true
+    if [[ ! -s "${DEX_CLASS_DUMP}" ]]; then
+      echo "ERROR: R8 stripped or renamed com.droidtomac.mic.nativebridge.DroidToMacNative in ${OUT_APK}!" >&2
+      exit 1
+    fi
+    for method in "${REQUIRED_JNI_METHODS[@]}"; do
+      if ! grep -Fq "name          : '${method}'" "${DEX_CLASS_DUMP}"; then
+        echo "ERROR: R8 stripped or renamed JNI method DroidToMacNative.${method} in ${OUT_APK}!" >&2
+        exit 1
+      fi
+    done
+    echo "OK: Verified via dexdump that all ${#REQUIRED_JNI_METHODS[@]} DroidToMacNative JNI methods are preserved in release DEX."
+  elif [[ -f "${MAPPING_FILE}" ]]; then
+    if ! grep -Fq "com.droidtomac.mic.nativebridge.DroidToMacNative -> com.droidtomac.mic.nativebridge.DroidToMacNative:" "${MAPPING_FILE}"; then
+      echo "ERROR: mapping.txt indicates DroidToMacNative was renamed or missing!" >&2
+      exit 1
+    fi
+    echo "OK: Verified via mapping.txt that DroidToMacNative class name is preserved."
+  else
+    echo "WARN: Neither dexdump nor mapping.txt found; could not verify R8 JNI symbol preservation." >&2
+  fi
+fi
+
 ls -lh "${OUT_APK}"
-echo "==> Build succeeded: ${OUT_APK}"
+if [[ -n "${OUT_AAB}" ]]; then
+  ls -lh "${OUT_AAB}"
+  echo "==> Build succeeded: ${OUT_APK} and ${OUT_AAB}"
+else
+  echo "==> Build succeeded: ${OUT_APK}"
+fi
