@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — DroidToMac Mic</title>
+  <meta name="description" content="Privacy Policy for DroidToMac Mic Android and macOS apps. 100% local LAN audio streaming with zero data collection." />
+  <meta name="theme-color" content="#090909" />
+  <style>
+    :root {
+      --canvas: #090909;
+      --surface: #141416;
+      --surface-elevated: #1E1E22;
+      --ink-primary: #FAFAFA;
+      --ink-secondary: #A1A1AA;
+      --ink-tertiary: #71717A;
+      --ink-on-light: #090909;
+      --hairline: rgba(255, 255, 255, 0.10);
+      --accent-blue: #60A5FA;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.65;
+    }
+
+    a {
+      color: var(--accent-blue);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .page {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .back-link {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .back-link:hover {
+      color: var(--ink-primary);
+      text-decoration: none;
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 999px;
+      padding: 3px;
+    }
+
+    .lang-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background: var(--ink-primary);
+      color: var(--ink-on-light);
+    }
+
+    header.doc-header {
+      padding: 40px 0 28px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(28px, 5vw, 36px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.18;
+    }
+
+    .effective-date {
+      margin: 10px 0 0;
+      font-size: 13px;
+      color: var(--ink-tertiary);
+    }
+
+    section.policy-block {
+      padding: 24px 0;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    p {
+      margin: 0 0 12px;
+      font-size: 14.5px;
+      color: var(--ink-secondary);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+      color: var(--ink-secondary);
+      font-size: 14.5px;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    li strong {
+      color: var(--ink-primary);
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      color: var(--ink-primary);
+      background: var(--surface-elevated);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 28px;
+      font-size: 13px;
+      color: var(--ink-tertiary);
+    }
+
+    html[data-lang="en"] [data-i18n="ko"] {
+      display: none !important;
+    }
+
+    html[data-lang="ko"] [data-i18n="en"] {
+      display: none !important;
+    }
+
+    html[data-lang="ko"] body {
+      word-break: keep-all;
+    }
+  </style>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('droidtomac_lang'); } catch (e) {}
+      var initial = (saved === 'en' || saved === 'ko')
+        ? saved
+        : ((navigator.language || '').toLowerCase().indexOf('ko') === 0 ? 'ko' : 'en');
+      document.documentElement.setAttribute('data-lang', initial);
+      document.documentElement.lang = initial;
+    })();
+  </script>
+</head>
+<body>
+  <div class="page">
+    <div class="topbar">
+      <a class="back-link" href="./">
+        <span data-i18n="en">← DroidToMac Mic</span>
+        <span data-i18n="ko">← DroidToMac Mic</span>
+      </a>
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="true">English</button>
+        <button type="button" class="lang-btn" data-set-lang="ko" aria-pressed="false">한국어</button>
+      </div>
+    </div>
+
+    <!-- ENGLISH -->
+    <article data-i18n="en">
+      <header class="doc-header">
+        <h1>Privacy Policy</h1>
+        <p class="effective-date">App: DroidToMac Mic (com.droidtomac.mic) · Effective Date: December 28, 2026</p>
+      </header>
+
+      <section class="policy-block">
+        <h2>1. Overview</h2>
+        <p>
+          <strong>DroidToMac Mic</strong> is designed to work strictly on your local Wi-Fi network. We do not collect, store on external servers, sell, or share any personal data, audio recordings, usage analytics, advertising identifiers, or telemetry.
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>2. Permissions &amp; How They Are Used</h2>
+        <ul>
+          <li>
+            <strong>Microphone (<code>RECORD_AUDIO</code>):</strong>
+            Used strictly to capture live PCM16 audio while you actively stream to your paired Mac over your local Wi-Fi network (LAN). Audio is streamed in real time and is never recorded to storage, never logged, and never transmitted to any cloud or third-party server.
+          </li>
+          <li>
+            <strong>Local Wi-Fi &amp; mDNS Discovery (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>, <code>ACCESS_WIFI_STATE</code>, <code>CHANGE_WIFI_MULTICAST_STATE</code>):</strong>
+            Used exclusively to detect Wi-Fi connectivity, discover your Mac running DroidToMac Mic on the same local network via mDNS/DNS-SD (<code>_droidtomac._udp.</code>), and exchange pairing/audio UDP packets directly with your Mac. The app does not request location or <code>NEARBY_WIFI_DEVICES</code> tracking permissions and makes no connections to external servers.
+          </li>
+          <li>
+            <strong>Notifications &amp; Microphone Foreground Service (<code>POST_NOTIFICATIONS</code>, <code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_MICROPHONE</code>, <code>WAKE_LOCK</code>):</strong>
+            Used solely to keep live microphone streaming active while the app is in the background or the screen is locked, and to display a persistent status notification with Mute and End controls.
+          </li>
+        </ul>
+      </section>
+
+      <section class="policy-block">
+        <h2>3. Local-Only Data Storage</h2>
+        <p>
+          To support one-time 4-digit PIN pairing and user preferences, the app stores only the following information locally in private on-device storage:
+        </p>
+        <ul>
+          <li>A randomly generated device installation ID and trusted Mac pairing tokens (used solely for local reconnect authentication with your Mac).</li>
+          <li>Last selected Mac IP/port (if manually entered) and in-app language preference.</li>
+        </ul>
+        <p>
+          Android cloud/auto backup is explicitly disabled (<code>android:allowBackup="false"</code>). You can remove any trusted Mac inside the app ("Forget"), or clear app data / uninstall the app to permanently delete all locally stored data.
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>4. Analytics, Ads &amp; Third-Party Sharing</h2>
+        <p>
+          DroidToMac Mic contains no ads, no analytics SDKs, no crash-reporting trackers, and no third-party data processors. No user data is collected or shared with any third party.
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>5. Children's Privacy</h2>
+        <p>
+          Because DroidToMac Mic does not collect any personal information from anyone, it does not knowingly collect personal information from children under 13 (or the applicable age in your jurisdiction).
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>6. Changes &amp; Contact</h2>
+        <p>
+          If this Privacy Policy is updated, the revised version will be posted on this page with an updated effective date. For privacy questions or support requests, contact the maintainer via GitHub Issues:
+          <a href="https://github.com/droidtomac/droidtomac-mic/issues" target="_blank" rel="noopener noreferrer">github.com/droidtomac/droidtomac-mic/issues</a>.
+        </p>
+      </section>
+    </article>
+
+    <!-- KOREAN -->
+    <article data-i18n="ko">
+      <header class="doc-header">
+        <h1>개인정보처리방침</h1>
+        <p class="effective-date">앱: DroidToMac Mic (com.droidtomac.mic) · 시행일: 2026년 12월 28일</p>
+      </header>
+
+      <section class="policy-block">
+        <h2>1. 개요</h2>
+        <p>
+          <strong>DroidToMac Mic</strong>은 사용자의 로컬 Wi-Fi 네트워크 안에서만 동작하도록 설계되었습니다. 개발자는 어떠한 개인정보, 음성 녹음, 사용 분석 데이터, 광고 식별자 또는 텔레메트리도 수집하거나 외부 서버에 저장·전송·제3자 공유하지 않습니다.
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>2. 권한 및 사용 목적</h2>
+        <ul>
+          <li>
+            <strong>마이크 (<code>RECORD_AUDIO</code>):</strong>
+            사용자가 직접 연결한 로컬 Wi-Fi(LAN) 상의 Mac으로 실시간 PCM16 마이크 오디오를 전송할 때만 사용합니다. 오디오는 실시간 스트리밍 전용이며, 기기에 녹음·저장되거나 외부·클라우드 서버로 전송되지 않습니다.
+          </li>
+          <li>
+            <strong>로컬 Wi-Fi 및 mDNS 기기 탐색 (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>, <code>ACCESS_WIFI_STATE</code>, <code>CHANGE_WIFI_MULTICAST_STATE</code>):</strong>
+            Wi-Fi 연결 상태 확인, 같은 로컬 네트워크에서 실행 중인 Mac용 DroidToMac Mic 앱 자동 탐색(mDNS/DNS-SD <code>_droidtomac._udp.</code>), 그리고 Mac과의 직접 UDP 페어링·오디오 전송에만 사용합니다. 위치 권한이나 <code>NEARBY_WIFI_DEVICES</code> 추적 권한을 요청하지 않으며 외부 서버에 접속하지 않습니다.
+          </li>
+          <li>
+            <strong>알림 및 마이크 포그라운드 서비스 (<code>POST_NOTIFICATIONS</code>, <code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_MICROPHONE</code>, <code>WAKE_LOCK</code>):</strong>
+            화면이 꺼지거나 앱이 백그라운드에 있을 때도 실시간 마이크 전송을 유지하고, 음소거/종료 버튼이 포함된 상시 상태 알림을 표시하는 용도로만 사용합니다.
+          </li>
+        </ul>
+      </section>
+
+      <section class="policy-block">
+        <h2>3. 기기 내 로컬 저장 정보</h2>
+        <p>
+          최초 1회 4자리 PIN 연결 및 사용자 설정 유지를 위해 아래 정보만 기기 내부 전용 저장소에 로컬 저장됩니다.
+        </p>
+        <ul>
+          <li>무작위 생성된 기기 설치 ID 및 신뢰된 Mac 페어링 토큰 (로컬 재연결 인증 전용)</li>
+          <li>직접 입력한 Mac IP·포트 및 앱 언어 설정</li>
+        </ul>
+        <p>
+          Android 자동 클라우드 백업은 명시적으로 비활성화되어 있습니다(<code>android:allowBackup="false"</code>). 앱 내에서 신뢰된 Mac을 해제하거나 앱 데이터 삭제·앱 제거를 통해 모든 로컬 정보를 즉시 영구 삭제할 수 있습니다.
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>4. 분석, 광고 및 제3자 제공</h2>
+        <p>
+          DroidToMac Mic에는 광고, 분석 SDK, 크래시 추적기 및 제3자 데이터 처리 모듈이 포함되어 있지 않습니다. 어떠한 사용자 데이터도 수집하거나 제3자에게 제공하지 않습니다.
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>5. 아동의 개인정보 보호</h2>
+        <p>
+          DroidToMac Mic은 모든 사용자로부터 어떠한 개인정보도 수집하지 않으므로, 만 14세 미만(또는 각 국가 법령상 아동 기준) 아동의 개인정보 역시 수집하지 않습니다.
+        </p>
+      </section>
+
+      <section class="policy-block">
+        <h2>6. 변경 사항 및 문의</h2>
+        <p>
+          본 개인정보처리방침이 변경되는 경우 시행일과 함께 이 페이지에 게시합니다. 개인정보 관련 문의는 GitHub Issues를 통해 개발자에게 연락해 주세요:
+          <a href="https://github.com/droidtomac/droidtomac-mic/issues" target="_blank" rel="noopener noreferrer">github.com/droidtomac/droidtomac-mic/issues</a>.
+        </p>
+      </section>
+    </article>
+
+    <footer>
+      <span>DroidToMac Mic</span>
+      <a href="./">
+        <span data-i18n="en">Mac Setup Guide</span>
+        <span data-i18n="ko">Mac 설치 안내</span>
+      </a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll('[data-set-lang]');
+      function setLang(lang) {
+        document.documentElement.setAttribute('data-lang', lang);
+        document.documentElement.lang = lang;
+        document.title = lang === 'ko'
+          ? '개인정보처리방침 — DroidToMac Mic'
+          : 'Privacy Policy — DroidToMac Mic';
+        try { localStorage.setItem('droidtomac_lang', lang); } catch (e) {}
+        buttons.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', String(btn.getAttribute('data-set-lang') === lang));
+        });
+      }
+      setLang(document.documentElement.getAttribute('data-lang') || 'en');
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          setLang(btn.getAttribute('data-set-lang'));
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

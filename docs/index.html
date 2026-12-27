@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DroidToMac Mic — Mac Companion Setup</title>
+  <meta name="description" content="Set up the free macOS companion app (Intel &amp; Apple Silicon Universal) for DroidToMac Mic in 3 steps." />
+  <meta name="theme-color" content="#090909" />
+  <style>
+    :root {
+      --canvas: #090909;
+      --surface: #141416;
+      --surface-elevated: #1E1E22;
+      --ink-primary: #FAFAFA;
+      --ink-secondary: #A1A1AA;
+      --ink-tertiary: #71717A;
+      --ink-on-light: #090909;
+      --hairline: rgba(255, 255, 255, 0.10);
+      --hairline-strong: rgba(255, 255, 255, 0.18);
+      --accent-blue: #60A5FA;
+      --accent-ready: #22C55E;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      background-color: var(--canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--canvas);
+      color: var(--ink-primary);
+      line-height: 1.55;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .page {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      white-space: nowrap;
+    }
+
+    .brand-name span {
+      color: var(--accent-blue);
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 999px;
+      padding: 3px;
+      flex-shrink: 0;
+    }
+
+    .lang-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background: var(--ink-primary);
+      color: var(--ink-on-light);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 48px 0 40px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+      margin-bottom: 14px;
+    }
+
+    .kicker-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-ready);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(32px, 6vw, 44px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+      color: var(--ink-primary);
+    }
+
+    .hero-sub {
+      margin: 14px 0 0;
+      font-size: 16px;
+      color: var(--ink-secondary);
+      max-width: 560px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 50px;
+      padding: 0 24px;
+      border-radius: 999px;
+      background: var(--ink-primary);
+      color: var(--ink-on-light);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      transition: opacity 140ms ease, transform 100ms ease;
+    }
+
+    .btn-primary:hover {
+      opacity: 0.92;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.985);
+    }
+
+    .hero-meta {
+      margin: 16px 0 0;
+      font-size: 13px;
+      color: var(--ink-tertiary);
+    }
+
+    /* Steps section */
+    .steps-section {
+      padding: 40px 0 12px;
+    }
+
+    .section-label {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-tertiary);
+    }
+
+    .step-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .step-item {
+      display: grid;
+      grid-template-columns: 32px 1fr;
+      gap: 16px;
+      padding: 24px 0;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--surface-elevated);
+      border: 1px solid var(--hairline);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+      margin-top: 2px;
+    }
+
+    .step-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+    }
+
+    .step-desc {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: var(--ink-secondary);
+    }
+
+    .code-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px;
+      padding: 10px 10px 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+    }
+
+    .code-row code {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--ink-primary);
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: none;
+    }
+
+    .code-row code::-webkit-scrollbar {
+      display: none;
+    }
+
+    .copy-btn {
+      appearance: none;
+      flex-shrink: 0;
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-elevated);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .copy-btn:hover {
+      background: var(--ink-primary);
+      color: var(--ink-on-light);
+      border-color: var(--ink-primary);
+    }
+
+    .copy-btn.copied {
+      background: var(--ink-primary);
+      color: var(--ink-on-light);
+      border-color: var(--ink-primary);
+    }
+
+    .inline-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent-blue);
+    }
+
+    .inline-link:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .inline-code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      color: var(--ink-primary);
+      background: var(--surface-elevated);
+      padding: 1px 6px;
+      border-radius: 6px;
+    }
+
+    /* Footer */
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 24px;
+      padding-top: 28px;
+      font-size: 13px;
+      color: var(--ink-tertiary);
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .footer-links a {
+      color: var(--ink-secondary);
+    }
+
+    .footer-links a:hover {
+      color: var(--ink-primary);
+    }
+
+    /* Language switching */
+    html[data-lang="en"] [data-i18n="ko"] {
+      display: none !important;
+    }
+
+    html[data-lang="ko"] [data-i18n="en"] {
+      display: none !important;
+    }
+
+    html[data-lang="ko"] body {
+      word-break: keep-all;
+    }
+
+    @media (max-width: 520px) {
+      .page {
+        padding: 20px 18px 48px;
+      }
+
+      .hero {
+        padding: 36px 0 32px;
+      }
+
+      .btn-primary {
+        width: 100%;
+      }
+
+      .step-item {
+        grid-template-columns: 28px 1fr;
+        gap: 12px;
+      }
+    }
+  </style>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('droidtomac_lang'); } catch (e) {}
+      var initial = (saved === 'en' || saved === 'ko')
+        ? saved
+        : ((navigator.language || '').toLowerCase().indexOf('ko') === 0 ? 'ko' : 'en');
+      document.documentElement.setAttribute('data-lang', initial);
+      document.documentElement.lang = initial;
+    })();
+  </script>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="DroidToMac Mic">
+        <svg class="brand-icon" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="72" height="72" rx="17" fill="#111827" />
+          <rect x="0.75" y="0.75" width="70.5" height="70.5" rx="16.25" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.5" />
+          <g transform="translate(1.5, -1) scale(0.64)">
+            <path fill="#3B82F6" d="M54,28c5.52,0 10,4.48 10,10v18c0,5.52 -4.48,10 -10,10s-10,-4.48 -10,-10V38C44,32.48 48.48,28 54,28z" />
+            <path fill="#FFFFFF" d="M71,56c0,9.39 -7.61,17 -17,17s-17,-7.61 -17,-17h-5c0,11.33 8.58,20.66 19.5,21.86V86h5v-8.14C67.42,76.66 76,67.33 76,56H71z" />
+          </g>
+        </svg>
+        <span class="brand-name">DroidToMac <span>Mic</span></span>
+      </a>
+
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button type="button" class="lang-btn" id="btn-lang-en" data-set-lang="en" aria-pressed="true">English</button>
+        <button type="button" class="lang-btn" id="btn-lang-ko" data-set-lang="ko" aria-pressed="false">한국어</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="kicker">
+          <span class="kicker-dot" aria-hidden="true"></span>
+          <span data-i18n="en">MAC COMPANION SETUP</span>
+          <span data-i18n="ko">MAC 동반 앱 설치 안내</span>
+        </div>
+
+        <h1 data-i18n="en">Set up your Mac in 3 steps.</h1>
+        <h1 data-i18n="ko">3단계로 Mac 환경 설정하기.</h1>
+
+        <p class="hero-sub" data-i18n="en">
+          Stream 48 kHz studio microphone audio from your Android phone to macOS over local Wi-Fi — no cloud, no account, no cable.
+        </p>
+        <p class="hero-sub" data-i18n="ko">
+          안드로이드 스마트폰의 48 kHz 마이크 오디오를 로컬 Wi-Fi로 Mac에 실시간 전송합니다 — 클라우드, 계정, 케이블이 필요 없습니다.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn-primary" href="https://github.com/droidtomac/droidtomac-mic/releases/latest" rel="noopener noreferrer">
+            <span data-i18n="en">Download for macOS (Intel &amp; Apple Silicon Universal)</span>
+            <span data-i18n="ko">macOS용 다운로드 (Intel · Apple Silicon 공용)</span>
+          </a>
+        </div>
+
+        <p class="hero-meta" data-i18n="en">macOS 12+ · Universal Binary (x86_64 &amp; arm64) · Free · 100% Local LAN</p>
+        <p class="hero-meta" data-i18n="ko">macOS 12 이상 · 공용 바이너리 (x86_64 · arm64) · 무료 · 100% 로컬 네트워크</p>
+      </section>
+
+      <section class="steps-section" aria-label="Setup steps">
+        <p class="section-label" data-i18n="en">INSTALLATION</p>
+        <p class="section-label" data-i18n="ko">설치 순서</p>
+
+        <ol class="step-list">
+          <!-- Step 1 -->
+          <li class="step-item">
+            <div class="step-num" aria-hidden="true">1</div>
+            <div>
+              <h2 class="step-title" data-i18n="en">Install BlackHole 2ch</h2>
+              <h2 class="step-title" data-i18n="ko">BlackHole 2ch 설치</h2>
+
+              <p class="step-desc" data-i18n="en">
+                BlackHole 2ch is a free virtual audio driver that routes DroidToMac Mic into macOS apps like Zoom, Meet, Discord, and OBS.
+              </p>
+              <p class="step-desc" data-i18n="ko">
+                BlackHole 2ch는 DroidToMac Mic 오디오를 Zoom, Google Meet, Discord, OBS 등 macOS 앱의 마이크로 연결해 주는 무료 가상 오디오 드라이버입니다.
+              </p>
+
+              <div class="code-row">
+                <code>brew install blackhole-2ch</code>
+                <button type="button" class="copy-btn" data-copy="brew install blackhole-2ch">
+                  <span data-i18n="en">Copy</span>
+                  <span data-i18n="ko">복사</span>
+                </button>
+              </div>
+
+              <a class="inline-link" href="https://existential.audio/blackhole/" target="_blank" rel="noopener noreferrer">
+                <span data-i18n="en">Or download the official installer at existential.audio/blackhole ↗</span>
+                <span data-i18n="ko">또는 공식 설치 파일 다운로드 (existential.audio/blackhole) ↗</span>
+              </a>
+            </div>
+          </li>
+
+          <!-- Step 2 -->
+          <li class="step-item">
+            <div class="step-num" aria-hidden="true">2</div>
+            <div>
+              <h2 class="step-title" data-i18n="en">Download &amp; move DroidToMac Mic.app to /Applications/</h2>
+              <h2 class="step-title" data-i18n="ko">DroidToMac Mic.app 다운로드 후 /Applications/로 이동</h2>
+
+              <p class="step-desc" data-i18n="en">
+                Unzip the downloaded archive, drag <span class="inline-code">DroidToMac Mic.app</span> into <span class="inline-code">/Applications/</span>, and clear the macOS Gatekeeper quarantine flag once before launching:
+              </p>
+              <p class="step-desc" data-i18n="ko">
+                다운로드한 압축 파일을 풀고 <span class="inline-code">DroidToMac Mic.app</span>을 <span class="inline-code">/Applications/</span> 폴더로 옮긴 뒤, 최초 실행 전 터미널에서 아래 한 줄을 실행하세요:
+              </p>
+
+              <div class="code-row">
+                <code>xattr -cr "/Applications/DroidToMac Mic.app"</code>
+                <button type="button" class="copy-btn" data-copy='xattr -cr "/Applications/DroidToMac Mic.app"'>
+                  <span data-i18n="en">Copy</span>
+                  <span data-i18n="ko">복사</span>
+                </button>
+              </div>
+            </div>
+          </li>
+
+          <!-- Step 3 -->
+          <li class="step-item">
+            <div class="step-num" aria-hidden="true">3</div>
+            <div>
+              <h2 class="step-title" data-i18n="en">Connect on the same Wi-Fi with 4-digit PIN</h2>
+              <h2 class="step-title" data-i18n="ko">같은 Wi-Fi에서 4자리 PIN으로 연결</h2>
+
+              <p class="step-desc" data-i18n="en">
+                Open <strong>DroidToMac Mic</strong> on your Mac and Android phone on the same Wi-Fi network, tap <strong>Start Mic</strong>, and enter the one-time 4-digit PIN shown on your Mac. Then choose <span class="inline-code">BlackHole 2ch</span> as your Mac sound input device.
+              </p>
+              <p class="step-desc" data-i18n="ko">
+                같은 Wi-Fi에서 Mac과 안드로이드 앱을 모두 열고 <strong>마이크 시작</strong>을 누른 뒤 Mac 화면의 4자리 PIN을 입력해 최초 1회 연결하세요. 마지막으로 Mac 사운드 입력 장치에서 <span class="inline-code">BlackHole 2ch</span>를 선택하면 완료됩니다.
+              </p>
+            </div>
+          </li>
+        </ol>
+      </section>
+    </main>
+
+    <footer>
+      <span>DroidToMac Mic</span>
+      <nav class="footer-links" aria-label="Footer links">
+        <a href="./privacy-policy.html">
+          <span data-i18n="en">Privacy Policy</span>
+          <span data-i18n="ko">개인정보처리방침</span>
+        </a>
+        <a href="https://github.com/droidtomac/droidtomac-mic" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll('[data-set-lang]');
+      function setLang(lang) {
+        document.documentElement.setAttribute('data-lang', lang);
+        document.documentElement.lang = lang;
+        document.title = lang === 'ko'
+          ? 'DroidToMac Mic — Mac 환경 설정'
+          : 'DroidToMac Mic — Mac Companion Setup';
+        try { localStorage.setItem('droidtomac_lang', lang); } catch (e) {}
+        buttons.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', String(btn.getAttribute('data-set-lang') === lang));
+        });
+      }
+
+      var current = document.documentElement.getAttribute('data-lang') || 'en';
+      setLang(current);
+
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          setLang(btn.getAttribute('data-set-lang'));
+        });
+      });
+
+      document.querySelectorAll('.copy-btn').forEach(function (btn) {
+        var resetTimer = null;
+        btn.addEventListener('click', function () {
+          var text = btn.getAttribute('data-copy');
+          if (!text) return;
+
+          function showCopied() {
+            var enSpan = btn.querySelector('[data-i18n="en"]');
+            var koSpan = btn.querySelector('[data-i18n="ko"]');
+            if (enSpan) enSpan.textContent = 'Copied';
+            if (koSpan) koSpan.textContent = '복사됨';
+            btn.classList.add('copied');
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(function () {
+              if (enSpan) enSpan.textContent = 'Copy';
+              if (koSpan) koSpan.textContent = '복사';
+              btn.classList.remove('copied');
+            }, 1800);
+          }
+
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(showCopied, function () {
+              fallbackCopy(text, showCopied);
+            });
+          } else {
+            fallbackCopy(text, showCopied);
+          }
+        });
+      });
+
+      function fallbackCopy(text, onSuccess) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          if (document.execCommand('copy')) onSuccess();
+        } catch (e) {}
+        document.body.removeChild(ta);
+      }
+    })();
+  </script>
+</body>
+</html>
