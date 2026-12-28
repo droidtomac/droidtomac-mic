@@ -21,6 +21,14 @@
 
 **DroidToMac Mic**은 로컬 Wi-Fi를 통해 Android 스마트폰을 Mac의 저지연 무선 마이크로 사용할 수 있게 해주는 오픈소스 앱입니다. 공유 제로 할당(zero-allocation) Rust 오디오 코어, 네이티브 Swift 메뉴 막대 앱(Intel + Apple Silicon 유니버설 바이너리), 그리고 제로 GC Kotlin Foreground Service Android 앱으로 구성되어 있습니다.
 
+## 공식 다운로드
+
+[최신 공식 GitHub 릴리스](https://github.com/droidtomac/droidtomac-mic/releases/latest)의 **Assets**에서 아래 파일을 받을 수 있습니다.
+
+- **Android** — 서명된 `DroidToMac-Mic-<version>-android-arm64-v8a.apk`. Android 앱 ID는 `com.droidtomac.mic`입니다.
+- **macOS** — Intel 및 Apple Silicon Mac용 `DroidToMac-Mic-<version>-macOS-Universal.zip`. 설치 방법은 [Mac 설정 안내](https://droidtomac.github.io/droidtomac-mic/)를 참고하세요.
+- **체크섬** — `SHA256SUMS.txt`에서 두 다운로드 파일의 SHA-256 체크섬을 확인할 수 있습니다.
+
 ## 주요 특징
 
 - **Intel + Apple Silicon 유니버설 바이너리 (`x86_64` + `arm64`):** macOS 13.0+ 환경에서 외부 dylib 의존성 없이 동작하는 단일 `DroidToMac Mic.app`.
@@ -57,7 +65,7 @@ brew install blackhole-2ch
 
 ### 2. macOS 앱 설치 및 실행
 
-1. [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases)에서 `DroidToMac-Mic-<version>-macOS-Universal.zip`을 다운로드해 압축을 풀고 `DroidToMac Mic.app`을 `/Applications/`로 이동합니다.
+1. [공식 다운로드](#공식-다운로드)에서 macOS 유니버설 ZIP을 받아 압축을 풀고 `DroidToMac Mic.app`을 `/Applications/`로 이동합니다.
 2. **Gatekeeper 안내 (ad-hoc 서명 빌드):** 유료 Apple Developer ID 공증이 적용되지 않아 macOS가 앱을 확인할 수 없다고 표시하면 터미널에서 격리 속성을 한 번 해제하세요:
    ```sh
    xattr -cr "/Applications/DroidToMac Mic.app"
@@ -66,7 +74,7 @@ brew install blackhole-2ch
 
 ### 3. Android 앱 설치 및 4자리 PIN 페어링
 
-1. [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases)에서 `DroidToMac-Mic-<version>-android-arm64-v8a.apk`를 받아 설치합니다(또는 `adb install -r`).
+1. [공식 다운로드](#공식-다운로드)에서 서명된 Android APK를 받아 설치합니다(또는 `adb install -r`).
 2. Android에서 **DroidToMac Mic**을 열고 마이크 및 알림 권한을 허용한 뒤 검색된 Mac을 선택합니다(또는 LAN `IP:포트` 직접 입력).
 3. **마이크 시작**을 누르면 최초 연결 시 Mac 화면에 **4자리 PIN**이 표시됩니다. Android에 PIN을 입력하면 신뢰 기기로 등록되어 이후에는 PIN 없이 자동 재연결됩니다.
 4. macOS **시스템 설정 → 사운드 → 입력** 또는 Zoom, Google Meet, Discord, OBS 등에서 입력 장치로 **BlackHole 2ch**를 선택합니다.
@@ -98,3 +106,5 @@ cargo test --workspace
 ## 라이선스
 
 [MIT License](../../LICENSE)로 배포됩니다. Copyright (c) 2026 KimSungBeen.
+
+프로젝트 이름을 언급하거나 비공식 빌드를 표시하는 방법은 [앱 이름과 로고 사용 정책](../../BRAND_POLICY.md#앱-이름과-로고-사용-정책)을 참고하세요.

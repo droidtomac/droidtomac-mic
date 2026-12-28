@@ -21,6 +21,14 @@
 
 **DroidToMac Mic** turns your Android phone into a low-latency wireless microphone for your Mac over local Wi-Fi—powered by a shared zero-allocation Rust audio core, a native Swift menu bar app (Intel + Apple Silicon Universal Binary), and a zero-GC Kotlin Foreground Service Android app.
 
+## Official Downloads
+
+Find these files under **Assets** in the [latest official GitHub release](https://github.com/droidtomac/droidtomac-mic/releases/latest).
+
+- **Android** — Signed `DroidToMac-Mic-<version>-android-arm64-v8a.apk`. The Android app ID is `com.droidtomac.mic`.
+- **macOS** — `DroidToMac-Mic-<version>-macOS-Universal.zip` for Intel and Apple Silicon Macs. See the [Mac setup guide](https://droidtomac.github.io/droidtomac-mic/).
+- **Checksums** — `SHA256SUMS.txt` lists the SHA-256 checksums for both downloads.
+
 ## Highlights
 
 - **Intel + Apple Silicon Universal Binary (`x86_64` + `arm64`):** Single native `DroidToMac Mic.app` bundle for macOS 13.0+ with zero third-party dylib dependencies.
@@ -57,7 +65,7 @@ brew install blackhole-2ch
 
 ### 2. Install & Launch the macOS App
 
-1. Download `DroidToMac-Mic-<version>-macOS-Universal.zip` from [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases), unzip it, and move `DroidToMac Mic.app` to `/Applications/`.
+1. Download the macOS Universal ZIP from [Official Downloads](#official-downloads), unzip it, and move `DroidToMac Mic.app` to `/Applications/`.
 2. **Gatekeeper note (ad-hoc signed builds):** If macOS reports that the app cannot be verified because it is not notarized with a paid Apple Developer ID, clear the quarantine attribute once:
    ```sh
    xattr -cr "/Applications/DroidToMac Mic.app"
@@ -66,7 +74,7 @@ brew install blackhole-2ch
 
 ### 3. Install the Android App & Pair with 4-Digit PIN
 
-1. Download `DroidToMac-Mic-<version>-android-arm64-v8a.apk` from [GitHub Releases](https://github.com/droidtomac/droidtomac-mic/releases) and install it on your phone (or via `adb install -r`).
+1. Download the signed Android APK from [Official Downloads](#official-downloads) and install it on your phone (or via `adb install -r`).
 2. Open **DroidToMac Mic** on Android, grant microphone (and notification) permissions, and select your discovered Mac (or enter its LAN `IP:port`).
 3. Tap **Start Mic**. On first connection, your Mac displays a **4-digit PIN**—enter it on Android to establish trust. Future connections reconnect automatically with zero PIN prompt.
 4. Select **BlackHole 2ch** as your microphone in **System Settings → Sound → Input** (or directly inside Zoom, Google Meet, Discord, OBS, etc.).
@@ -116,3 +124,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/RELEASING.md](docs/RELEASING.md
 ## License
 
 Licensed under the [MIT License](LICENSE). Copyright (c) 2026 KimSungBeen.
+
+See the [App Name and Logo Policy](BRAND_POLICY.md) for guidance on referring to the project and identifying unofficial builds.
