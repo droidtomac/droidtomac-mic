@@ -41,7 +41,7 @@ jobs:
   build-macos:
     name: Build macOS Universal Binary (x86_64 + arm64)
     needs: prepare
-    runs-on: macos-15
+    runs-on: macos-latest
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
