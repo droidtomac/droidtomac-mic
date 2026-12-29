@@ -20,7 +20,7 @@ categories = ["multimedia::audio", "network-programming"]
 
 [workspace.dependencies]
 thiserror = "2.0"
-rtrb = "0.3"
+rtrb = "0.4"
 cpal = "0.15"
 jni = "0.21"
 
