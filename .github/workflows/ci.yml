@@ -56,7 +56,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Android NDK 27, API 36 platform, and Build-Tools 36
+      - name: Install Android NDK 27, API 37 platform, and Build-Tools 36
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
@@ -68,7 +68,7 @@ jobs:
           "${SDKMANAGER}" --install \
             "platform-tools" \
             "ndk;27.0.12077973" \
-            "platforms;android-36" \
+            "platforms;android-37.0" \
             "build-tools;36.0.0"
 
       - name: Install Rust toolchain (aarch64-linux-android)
@@ -82,7 +82,7 @@ jobs:
       - name: Cache Gradle artifacts
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Build Android JNI .so, run JVM unit tests, and verify 16KB alignment
         run: ./scripts/build-android.sh
