@@ -15,7 +15,7 @@ data class MicPermissionResultOutcome(
 
 /**
  * Pure decision policy for native Android runtime microphone permission prompts:
- * - Auto-prompt once per Activity session when RECORD_AUDIO is missing and not permanently denied.
+ * - Never auto-prompt on cold launch (wait until the user explicitly taps Start Mic).
  * - On Start Mic tap without RECORD_AUDIO, launch the native system modal directly (or open
  *   Android App Settings if permanently denied so the user can toggle Microphone in one tap).
  * - When granted from a Start Mic tap, immediately proceed to connect without requiring a second tap.
@@ -32,19 +32,13 @@ object MicPermissionPolicy {
         return recordedPermanentlyDenied && !shouldShowRationale
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun shouldAutoPromptOnLaunch(
         hasMicPermission: Boolean,
         hasAutoPromptedThisSession: Boolean,
         recordedPermanentlyDenied: Boolean,
         shouldShowRationale: Boolean,
-    ): Boolean {
-        if (hasMicPermission || hasAutoPromptedThisSession) return false
-        return !isPermanentlyDenied(
-            hasMicPermission = false,
-            recordedPermanentlyDenied = recordedPermanentlyDenied,
-            shouldShowRationale = shouldShowRationale,
-        )
-    }
+    ): Boolean = false
 
     fun decideStartMicTapAction(
         hasMicPermission: Boolean,

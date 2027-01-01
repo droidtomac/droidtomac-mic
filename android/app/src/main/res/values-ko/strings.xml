@@ -32,30 +32,37 @@
     <string name="readiness_wifi_cue">Mac과 같은 Wi-Fi에 연결해 주세요</string>
     <string name="readiness_wifi_action">Wi-Fi 설정</string>
     <string name="readiness_mac_cue">Mac에서 DroidToMac Mic 앱을 켜 주세요</string>
+    <string name="readiness_mac_delayed_cue">사내·카페 Wi-Fi에서 안 보이나요?</string>
+    <string name="readiness_manual_ip_action">IP 입력</string>
 
     <string name="section_setup_status">환경 점검</string>
     <string name="setup_check_mic">마이크 권한</string>
     <string name="setup_check_wifi">Wi-Fi</string>
     <string name="setup_check_mac">Mac 앱</string>
+    <string name="setup_check_battery">배터리</string>
     <string name="setup_state_allowed">허용됨</string>
     <string name="setup_state_needed">필요</string>
     <string name="setup_state_connected">연결됨</string>
     <string name="setup_state_off">꺼짐</string>
     <string name="setup_state_available">연결 가능</string>
     <string name="setup_state_not_found">미감지</string>
+    <string name="setup_state_unrestricted">제한 없음</string>
+    <string name="setup_state_optimized">최적화 중</string>
 
     <string name="section_discovered_macs">연결할 Mac</string>
     <string name="discovery_scanning">같은 Wi-Fi의 Mac 찾는 중…</string>
     <string name="discovery_empty">Mac에서 DroidToMac Mic 앱을 열면 자동으로 나타납니다.</string>
+    <string name="discovery_manual_hint">사내·카페 Wi-Fi에서 안 보이나요? IP로 연결 →</string>
     <string name="discovery_refresh">새로고침</string>
 
     <string name="mac_setup_idle_prompt">Mac 앱이 아직 없나요? 설치 안내 →</string>
     <string name="mac_setup_sheet_row">Mac 앱 설치 안내</string>
     <string name="mac_setup_title">Mac 환경 설정</string>
+    <string name="mac_setup_macos_only">macOS 13.0 이상 전용 (Windows 미지원)</string>
     <string name="mac_setup_step1_title">BlackHole 2ch 설치</string>
-    <string name="mac_setup_step1_detail">brew install blackhole-2ch 또는 공식 설치 파일 (existential.audio/blackhole)</string>
+    <string name="mac_setup_step1_detail">공식 .pkg 설치 파일 (existential.audio/blackhole · 개발자: brew install blackhole-2ch)</string>
     <string name="mac_setup_step2_title">Mac용 DroidToMac Mic 실행</string>
-    <string name="mac_setup_step2_detail">Intel · Apple Silicon 공용 (droidtomac.github.io/droidtomac-mic)</string>
+    <string name="mac_setup_step2_detail">macOS 13+ 공용 (droidtomac.github.io/droidtomac-mic)</string>
     <string name="mac_setup_step3_title">같은 Wi-Fi에서 4자리 PIN 연결</string>
     <string name="mac_setup_step3_detail">Mac 사운드 입력을 BlackHole 2ch로 선택</string>
     <string name="mac_setup_action_send_link">Mac으로 링크 보내기</string>
@@ -69,6 +76,7 @@
     <string name="placeholder_port">50000</string>
 
     <string name="action_start_mic">마이크 시작</string>
+    <string name="action_setup_mac">Mac 앱 설치 안내</string>
     <string name="action_disconnect">연결 해제</string>
     <string name="action_end">종료</string>
     <string name="action_mute">음소거</string>
@@ -79,6 +87,7 @@
     <string name="pin_dialog_title">코드 입력</string>
     <string name="pin_input_cd">4자리 연결 코드</string>
     <string name="pin_error_invalid">코드가 일치하지 않습니다</string>
+    <string name="pin_error_invalid_remaining_fmt">코드가 일치하지 않습니다 (%1$d회 남음)</string>
 
     <string name="label_packets_sent">패킷</string>
     <string name="label_send_errors">오류</string>
@@ -105,15 +114,15 @@
 
     <string name="error_invalid_endpoint">유효한 Mac IP 주소와 포트(1–65535)를 입력하세요.</string>
     <string name="error_mic_permission">연결하기 전에 마이크 권한이 필요합니다.</string>
-    <string name="error_native_library_load">오디오 엔진을 불러오지 못했습니다.</string>
-    <string name="error_native_library_load_fmt">오디오 엔진 로드 실패: %1$s</string>
-    <string name="error_native_handle_alloc">오디오 송신기 초기화에 실패했습니다.</string>
+    <string name="error_native_library_load">오디오 기능을 시작할 수 없습니다.</string>
+    <string name="error_native_library_load_fmt">오디오 시작 실패: %1$s</string>
+    <string name="error_native_handle_alloc">마이크 연결을 준비할 수 없습니다.</string>
     <string name="error_connect_failed_fmt">연결 실패: %1$s</string>
-    <string name="error_native_invalid_handle">유효하지 않은 오디오 핸들</string>
-    <string name="error_native_invalid_arg">유효하지 않은 주소 또는 오디오 설정</string>
+    <string name="error_native_invalid_handle">오디오 연결이 종료되었습니다</string>
+    <string name="error_native_invalid_arg">주소 또는 오디오 설정이 올바르지 않습니다</string>
     <string name="error_native_not_connected">Mac에 연결되어 있지 않음</string>
     <string name="error_native_network">네트워크 오류 — 같은 Wi-Fi에 연결되어 있는지 확인하세요</string>
-    <string name="error_native_internal">오디오 엔진 내부 오류</string>
+    <string name="error_native_internal">오디오 처리 중 오류가 발생했습니다</string>
     <string name="error_native_unknown_fmt">예기치 않은 오류 (%1$d)</string>
     <string name="error_pairing_cancelled">Mac에서 연결이 취소되었습니다</string>
     <string name="error_pairing_too_many_attempts">코드 입력 횟수를 초과했습니다</string>
@@ -122,7 +131,7 @@
     <string name="error_mac_disconnected">Mac 연결이 끊어졌습니다</string>
     <string name="error_mic_open_failed">마이크를 열 수 없습니다.</string>
     <string name="error_mic_open_failed_fmt">마이크 열기 실패: %1$s</string>
-    <string name="error_audio_read_fmt">마이크 읽기 오류 (%1$d)</string>
+    <string name="error_audio_read_fmt">마이크 입력이 중단되었습니다 (%1$d)</string>
     <string name="error_audio_capture_failed">마이크 녹음이 예기치 않게 중지되었습니다.</string>
     <string name="error_audio_capture_failed_fmt">마이크 녹음 실패: %1$s</string>
 </resources>

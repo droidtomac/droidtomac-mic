@@ -16,6 +16,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -91,6 +92,8 @@ class MainActivity : AppCompatActivity() {
     private var micPermissionRationaleBeforeRequest = false
     private var micPermissionRequestStartedAtMs = 0L
     private var isManualExpanded = false
+    private var isDiscoveryDelayed = false
+    private var discoveryDelayJob: kotlinx.coroutines.Job? = null
 
     private var lastMuteButtonActive: Boolean? = null
     private var muteButtonAnimator: ValueAnimator? = null
@@ -220,10 +223,12 @@ class MainActivity : AppCompatActivity() {
         wifiStatusMonitor.start()
         macDiscovery.start()
         syncMicPermissionState()
-        maybeAutoPromptPermissions()
+        rescheduleDiscoveryDelayTimer()
     }
 
     override fun onStop() {
+        discoveryDelayJob?.cancel()
+        discoveryDelayJob = null
         macDiscovery.stop()
         wifiStatusMonitor.stop()
         super.onStop()
@@ -268,7 +273,15 @@ class MainActivity : AppCompatActivity() {
         binding.buttonReadinessAction.setOnClickListener {
             when (currentReadinessBanner) {
                 ReadinessBanner.WIFI_OFF -> openWifiSettings()
-                ReadinessBanner.MAC_APP_NEEDED -> macDiscovery.refresh()
+                ReadinessBanner.MAC_APP_NEEDED -> {
+                    if (isDiscoveryDelayed) {
+                        showMacSettingsSheet(expandManual = true)
+                    } else {
+                        isDiscoveryDelayed = false
+                        macDiscovery.refresh()
+                        rescheduleDiscoveryDelayTimer()
+                    }
+                }
                 ReadinessBanner.NONE -> Unit
             }
         }
@@ -282,6 +295,15 @@ class MainActivity : AppCompatActivity() {
             } else if (current.isStreamingOrConnecting) {
                 DroidToMacService.stopStreaming(this)
             } else {
+                val hasDiscoveredMac = macDiscovery.discoveredMacs.value.isNotEmpty()
+                if (MacSetupGuidePolicy.shouldOpenGuideOnStartTap(
+                        hasDiscoveredMac = hasDiscoveredMac,
+                        hasManualHost = hasValidManualHost(),
+                    )
+                ) {
+                    showMacSetupGuideSheet()
+                    return@setOnClickListener
+                }
                 val shouldPromptMac = MacEndpointResolver.shouldPromptMacSelection(
                     rawHost = currentHost,
                     rawPort = currentPort,
@@ -310,7 +332,7 @@ class MainActivity : AppCompatActivity() {
                     MicPermissionTapAction.REQUEST_SYSTEM_DIALOG -> {
                         requestRequiredPermissions(
                             connectAfterGrant = true,
-                            includeNotificationPermission = false,
+                            includeNotificationPermission = true,
                         )
                     }
                     MicPermissionTapAction.OPEN_APP_SETTINGS -> {
@@ -365,6 +387,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 launch {
                     wifiStatusMonitor.isWifiConnected.collect {
+                        rescheduleDiscoveryDelayTimer()
                         val snapshot = DroidToMacStateRepository.state.value
                         renderStreamingState(snapshot)
                         updateSheetSetupChecklist(snapshot)
@@ -374,6 +397,7 @@ class MainActivity : AppCompatActivity() {
                     macDiscovery.discoveredMacs.collect { macs ->
                         macAdapter.submitList(macs)
                         maybeAutoSelectDiscoveredMac(macs)
+                        rescheduleDiscoveryDelayTimer()
                         val snapshot = DroidToMacStateRepository.state.value
                         renderStreamingState(snapshot)
                         updateSheetSetupChecklist(snapshot)
@@ -437,7 +461,19 @@ class MainActivity : AppCompatActivity() {
                 .setDuration(360L)
                 .setInterpolator(easeOutInterpolator)
                 .start()
+            isDiscoveryDelayed = false
             macDiscovery.refresh()
+            rescheduleDiscoveryDelayTimer()
+        }
+
+        sheetBinding.buttonDiscoveryManualHint.setOnClickListener {
+            isManualExpanded = true
+            applySheetManualExpanded(true)
+            sheetBinding.editHost.requestFocus()
+        }
+
+        sheetBinding.rowSetupBattery.setOnClickListener {
+            openBatteryOptimizationSettings()
         }
 
         sheetBinding.layoutManualHeader.setOnClickListener {
@@ -778,6 +814,62 @@ class MainActivity : AppCompatActivity() {
             if (readiness.macOk) R.string.setup_state_available else R.string.setup_state_not_found,
         )
         sheet.textSetupMacStatus.setTextColor(if (readiness.macOk) okColor else warnColor)
+
+        val batteryUnrestricted = isIgnoringBatteryOptimizations()
+        sheet.dotSetupBattery.setBackgroundResource(
+            if (batteryUnrestricted) R.drawable.bg_checklist_dot_ready else R.drawable.bg_checklist_dot_warning,
+        )
+        sheet.textSetupBatteryStatus.setText(
+            if (batteryUnrestricted) R.string.setup_state_unrestricted else R.string.setup_state_optimized,
+        )
+        sheet.textSetupBatteryStatus.setTextColor(if (batteryUnrestricted) okColor else warnColor)
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return true
+        return runCatching { pm.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(true)
+    }
+
+    private fun openBatteryOptimizationSettings() {
+        val candidates = listOf(
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null),
+            ),
+        )
+        for (intent in candidates) {
+            if (runCatching { startActivity(intent) }.isSuccess) {
+                return
+            }
+        }
+    }
+
+    private fun rescheduleDiscoveryDelayTimer() {
+        val shouldWait = wifiStatusMonitor.isWifiConnected.value &&
+            macDiscovery.discoveredMacs.value.isEmpty() &&
+            !hasValidManualHost() &&
+            !DroidToMacStateRepository.state.value.isStreamingOrConnecting
+        if (!shouldWait) {
+            discoveryDelayJob?.cancel()
+            discoveryDelayJob = null
+            if (isDiscoveryDelayed) {
+                isDiscoveryDelayed = false
+            }
+            return
+        }
+        if (isDiscoveryDelayed || discoveryDelayJob?.isActive == true) return
+        discoveryDelayJob = lifecycleScope.launch {
+            delay(DISCOVERY_DELAY_MS)
+            if (wifiStatusMonitor.isWifiConnected.value &&
+                macDiscovery.discoveredMacs.value.isEmpty() &&
+                !hasValidManualHost() &&
+                !DroidToMacStateRepository.state.value.isStreamingOrConnecting
+            ) {
+                isDiscoveryDelayed = true
+                renderStreamingState(DroidToMacStateRepository.state.value)
+            }
+        }
     }
 
     private fun openWifiSettings() {
@@ -998,8 +1090,13 @@ class MainActivity : AppCompatActivity() {
                 ReadinessBanner.MAC_APP_NEEDED -> {
                     binding.layoutReadinessCue.visibility = View.VISIBLE
                     binding.buttonReadinessAction.isEnabled = true
-                    binding.textReadinessCue.setText(R.string.readiness_mac_cue)
-                    binding.buttonReadinessAction.setText(R.string.discovery_refresh)
+                    if (isDiscoveryDelayed) {
+                        binding.textReadinessCue.setText(R.string.readiness_mac_delayed_cue)
+                        binding.buttonReadinessAction.setText(R.string.readiness_manual_ip_action)
+                    } else {
+                        binding.textReadinessCue.setText(R.string.readiness_mac_cue)
+                        binding.buttonReadinessAction.setText(R.string.discovery_refresh)
+                    }
                 }
                 ReadinessBanner.NONE -> {
                     binding.layoutReadinessCue.visibility = View.INVISIBLE
@@ -1040,11 +1137,21 @@ class MainActivity : AppCompatActivity() {
         } else {
             val whiteFill = ContextCompat.getColor(this, R.color.ink_primary)
             val obsidianInk = ContextCompat.getColor(this, R.color.ink_on_light)
-            binding.buttonConnectToggle.text = getString(R.string.action_start_mic)
+            val needsMacSetup = MacSetupGuidePolicy.shouldOpenGuideOnStartTap(
+                hasDiscoveredMac = macDiscovery.discoveredMacs.value.isNotEmpty(),
+                hasManualHost = hasValidManualHost(),
+            )
+            binding.buttonConnectToggle.text = getString(
+                if (needsMacSetup) R.string.action_setup_mac else R.string.action_start_mic,
+            )
             binding.buttonConnectToggle.backgroundTintList = ColorStateList.valueOf(whiteFill)
             binding.buttonConnectToggle.setTextColor(obsidianInk)
-            binding.buttonConnectToggle.setIconResource(R.drawable.ic_mic)
-            binding.buttonConnectToggle.iconTint = ColorStateList.valueOf(obsidianInk)
+            if (needsMacSetup) {
+                binding.buttonConnectToggle.icon = null
+            } else {
+                binding.buttonConnectToggle.setIconResource(R.drawable.ic_mic)
+                binding.buttonConnectToggle.iconTint = ColorStateList.valueOf(obsidianInk)
+            }
             binding.buttonConnectToggle.rippleColor = rippleOnLight
         }
 
@@ -1094,7 +1201,11 @@ class MainActivity : AppCompatActivity() {
         pinBinding.textPinMacName.text = macName
 
         if (snapshot.pinError == PinError.INVALID_CODE) {
-            pinBinding.textPinError.setText(R.string.pin_error_invalid)
+            pinBinding.textPinError.text = if (snapshot.pinRemainingAttempts > 0) {
+                getString(R.string.pin_error_invalid_remaining_fmt, snapshot.pinRemainingAttempts)
+            } else {
+                getString(R.string.pin_error_invalid)
+            }
             pinBinding.textPinError.visibility = View.VISIBLE
         } else {
             pinBinding.textPinError.text = ""
@@ -1404,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val DISCOVERY_DELAY_MS = 6_000L
         private const val STATE_MANUAL_EXPANDED = "manual_expanded"
         private const val STATE_AUTO_PROMPTED_PERMISSIONS = "auto_prompted_permissions"
         private const val STATE_PENDING_CONNECT_AFTER_PERMISSION = "pending_connect_after_permission"

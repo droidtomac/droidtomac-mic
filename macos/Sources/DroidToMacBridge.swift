@@ -233,6 +233,7 @@ private final class RawEngineHandle {
 @MainActor
 final class DroidToMacBridge: ObservableObject {
     static let blackHoleDefaultSelection = ""
+    static let defaultListeningPort: UInt16 = 50_000
 
     private static let macIdDefaultsKey = "droidtomac.macIdHex"
     private static let trustedDevicesDefaultsKey = "droidtomac.trustedDevices"
@@ -419,7 +420,7 @@ final class DroidToMacBridge: ObservableObject {
 
     // MARK: - Lifecycle
 
-    func startListening(port: UInt16 = 0) {
+    func startListening(port: UInt16 = DroidToMacBridge.defaultListeningPort) {
         guard let engine else {
             errorState = .engineUnavailable
             return
@@ -429,14 +430,21 @@ final class DroidToMacBridge: ObservableObject {
         refreshOutputDevices(preserveExplicitSelection: true)
         syncTrustedDevicesToEngine(engine)
 
-        // Strict BlackHole default: pass NULL unless the user explicitly selected a device
-        let rc: Int32
-        if selectedDeviceName.isEmpty {
-            rc = droidtomac_start(engine.pointer, port, nil)
-        } else {
-            rc = selectedDeviceName.withCString { cStr in
-                droidtomac_start(engine.pointer, port, cStr)
+        // Strict BlackHole default: pass NULL unless the user explicitly selected a device.
+        // Try the preferred fixed port first, falling back to an OS ephemeral port (0) on bind conflict.
+        func startEngine(on targetPort: UInt16) -> Int32 {
+            if selectedDeviceName.isEmpty {
+                return droidtomac_start(engine.pointer, targetPort, nil)
+            } else {
+                return selectedDeviceName.withCString { cStr in
+                    droidtomac_start(engine.pointer, targetPort, cStr)
+                }
             }
+        }
+
+        var rc = startEngine(on: port)
+        if rc == DROIDTOMAC_ERR_NETWORK && port != 0 {
+            rc = startEngine(on: 0)
         }
 
         if let err = DroidToMacBridgeError(statusCode: rc) {

@@ -32,30 +32,37 @@
     <string name="readiness_wifi_cue">Connect to the same Wi-Fi as your Mac</string>
     <string name="readiness_wifi_action">Wi-Fi Settings</string>
     <string name="readiness_mac_cue">Open DroidToMac Mic on your Mac</string>
+    <string name="readiness_mac_delayed_cue">Not found on office or cafe Wi-Fi?</string>
+    <string name="readiness_manual_ip_action">Enter IP</string>
 
     <string name="section_setup_status">Setup Status</string>
     <string name="setup_check_mic">Microphone</string>
     <string name="setup_check_wifi">Wi-Fi</string>
     <string name="setup_check_mac">Mac App</string>
+    <string name="setup_check_battery">Battery</string>
     <string name="setup_state_allowed">Allowed</string>
     <string name="setup_state_needed">Needed</string>
     <string name="setup_state_connected">Connected</string>
     <string name="setup_state_off">Off</string>
     <string name="setup_state_available">Available</string>
     <string name="setup_state_not_found">Not found</string>
+    <string name="setup_state_unrestricted">Unrestricted</string>
+    <string name="setup_state_optimized">Optimized</string>
 
     <string name="section_discovered_macs">Your Mac</string>
     <string name="discovery_scanning">Looking for Macs on Wi-Fi…</string>
     <string name="discovery_empty">Open DroidToMac Mic on your Mac to connect automatically.</string>
+    <string name="discovery_manual_hint">Blocked on office/cafe Wi-Fi? Connect by IP →</string>
     <string name="discovery_refresh">Refresh</string>
 
     <string name="mac_setup_idle_prompt">Need the Mac app? Setup guide →</string>
     <string name="mac_setup_sheet_row">Mac setup guide</string>
     <string name="mac_setup_title">Mac Setup</string>
+    <string name="mac_setup_macos_only">macOS 13.0+ only (Windows not supported)</string>
     <string name="mac_setup_step1_title">Install BlackHole 2ch</string>
-    <string name="mac_setup_step1_detail">brew install blackhole-2ch or official installer (existential.audio/blackhole)</string>
+    <string name="mac_setup_step1_detail">Official .pkg installer at existential.audio/blackhole (or brew install blackhole-2ch)</string>
     <string name="mac_setup_step2_title">Run DroidToMac Mic on Mac</string>
-    <string name="mac_setup_step2_detail">Universal for Intel &amp; Apple Silicon (droidtomac.github.io/droidtomac-mic)</string>
+    <string name="mac_setup_step2_detail">macOS 13+ Universal (droidtomac.github.io/droidtomac-mic)</string>
     <string name="mac_setup_step3_title">Connect with 4-digit PIN on same Wi-Fi</string>
     <string name="mac_setup_step3_detail">Select BlackHole 2ch as Mac sound input</string>
     <string name="mac_setup_action_send_link">Send link to Mac</string>
@@ -69,6 +76,7 @@
     <string name="placeholder_port">50000</string>
 
     <string name="action_start_mic">Start Mic</string>
+    <string name="action_setup_mac">Mac Setup Guide</string>
     <string name="action_disconnect">Disconnect</string>
     <string name="action_end">End</string>
     <string name="action_mute">Mute</string>
@@ -79,6 +87,7 @@
     <string name="pin_dialog_title">Enter Code</string>
     <string name="pin_input_cd">4-digit pairing code</string>
     <string name="pin_error_invalid">Incorrect code</string>
+    <string name="pin_error_invalid_remaining_fmt">Incorrect code (%1$d left)</string>
 
     <string name="label_packets_sent">Packets</string>
     <string name="label_send_errors">Errors</string>
@@ -105,15 +114,15 @@
 
     <string name="error_invalid_endpoint">Enter a valid Mac IP address and port (1–65535).</string>
     <string name="error_mic_permission">Microphone permission is required before connecting.</string>
-    <string name="error_native_library_load">Failed to load the audio engine.</string>
-    <string name="error_native_library_load_fmt">Failed to load the audio engine: %1$s</string>
-    <string name="error_native_handle_alloc">Failed to initialize the audio sender.</string>
+    <string name="error_native_library_load">Could not start the audio engine.</string>
+    <string name="error_native_library_load_fmt">Could not start audio: %1$s</string>
+    <string name="error_native_handle_alloc">Could not prepare microphone streaming.</string>
     <string name="error_connect_failed_fmt">Connection failed: %1$s</string>
-    <string name="error_native_invalid_handle">Invalid audio handle</string>
+    <string name="error_native_invalid_handle">Audio session closed</string>
     <string name="error_native_invalid_arg">Invalid address or audio setting</string>
     <string name="error_native_not_connected">Not connected to Mac</string>
     <string name="error_native_network">Network error — check that both devices are on the same Wi-Fi</string>
-    <string name="error_native_internal">Internal audio engine error</string>
+    <string name="error_native_internal">Internal audio error</string>
     <string name="error_native_unknown_fmt">Unexpected error (%1$d)</string>
     <string name="error_pairing_cancelled">Pairing cancelled on Mac</string>
     <string name="error_pairing_too_many_attempts">Too many incorrect attempts</string>
@@ -122,7 +131,7 @@
     <string name="error_mac_disconnected">Mac disconnected</string>
     <string name="error_mic_open_failed">Could not open the microphone.</string>
     <string name="error_mic_open_failed_fmt">Could not open microphone: %1$s</string>
-    <string name="error_audio_read_fmt">Microphone read error (%1$d)</string>
+    <string name="error_audio_read_fmt">Microphone input interrupted (%1$d)</string>
     <string name="error_audio_capture_failed">Microphone capture stopped unexpectedly.</string>
     <string name="error_audio_capture_failed_fmt">Microphone capture failed: %1$s</string>
 </resources>

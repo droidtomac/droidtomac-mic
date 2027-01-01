@@ -17,7 +17,7 @@ DroidToMac Mic
 **길이:** 46 / 80자
 
 ```text
-안드로이드폰을 Mac 무선 마이크로 사용하세요. 무료 Mac 동반 앱이 필요합니다.
+안드로이드폰을 Mac 무선 마이크로 사용하세요. Mac 동반 앱이 필요합니다.
 ```
 
 ---
@@ -27,13 +27,13 @@ DroidToMac Mic
 ```text
 안드로이드 스마트폰을 로컬 Wi-Fi로 Mac의 저지연 무선 마이크로 사용해 보세요. USB 케이블, 계정 로그인, 클라우드 서버 없이 바로 연결됩니다.
 
-안내: 이 앱을 사용하려면 Mac에 무료 macOS 동반 앱(Intel · Apple Silicon 공용)과 BlackHole 2ch 설치가 필요합니다. 안드로이드 앱 안에 'Mac으로 링크 보내기' 설치 안내가 포함되어 있어 2분 안에 간편하게 준비할 수 있습니다.
+안내: 이 앱을 사용하려면 Mac에 macOS 13+ 동반 앱(Intel · Apple Silicon 공용)과 BlackHole 2ch 설치가 필요합니다. 안드로이드 앱 안에 'Mac으로 링크 보내기' 설치 안내가 포함되어 있어 2분 안에 간편하게 준비할 수 있습니다.
 
 --- 3단계 Mac 환경 설정 ---
 1. Mac에 BlackHole 2ch 설치
-   터미널에서 `brew install blackhole-2ch`를 실행하거나 공식 사이트(existential.audio/blackhole)에서 무료 설치 파일을 받으세요.
+   공식 사이트(existential.audio/blackhole)에서 이메일로 .pkg 설치 파일을 받아 실행하세요. (개발자는 `brew install blackhole-2ch` 가능)
 2. Mac용 DroidToMac Mic 실행
-   droidtomac.github.io/droidtomac-mic 에서 Intel · Apple Silicon 공용 무료 Mac 앱을 다운로드해 실행하세요.
+   droidtomac.github.io/droidtomac-mic 에서 Intel · Apple Silicon 공용 Mac 앱을 다운로드해 실행하세요.
 3. 같은 Wi-Fi에서 4자리 PIN으로 연결
    같은 Wi-Fi에서 두 앱을 열고 Mac 화면의 4자리 PIN을 최초 1회 입력한 뒤, Mac 사운드 입력 장치로 'BlackHole 2ch'를 선택하면 Zoom, Google Meet, Discord, OBS 등에서 바로 사용할 수 있습니다.
 
@@ -47,7 +47,7 @@ DroidToMac Mic
 
 --- 요구 사항 ---
 • Android 8.0 (API 26) 이상 (arm64-v8a)
-• macOS 12 이상 (Intel · Apple Silicon 공용 무료 Mac 동반 앱)
+• macOS 13.0 이상 전용 (Windows 미지원 · Intel · Apple Silicon 공용 Mac 동반 앱)
 • Mac용 BlackHole 2ch 가상 오디오 드라이버
 • 같은 Wi-Fi 네트워크 (또는 접근 가능한 로컬 IP)
 

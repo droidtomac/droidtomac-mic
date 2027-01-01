@@ -98,6 +98,7 @@ jobs:
         run: |
           mkdir -p release-artifacts
           ZIP_NAME="DroidToMac-Mic-${RELEASE_TAG}-macOS-Universal.zip"
+          STABLE_ZIP_NAME="DroidToMac-Mic-macOS-Universal.zip"
           ditto -c -k --sequesterRsrc --keepParent \
             "dist/DroidToMac Mic.app" \
             "release-artifacts/${ZIP_NAME}"
@@ -118,7 +119,8 @@ jobs:
             echo "### macOS Notarization: Skipped (notary secrets not set)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          (cd release-artifacts && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
+          cp -f "release-artifacts/${ZIP_NAME}" "release-artifacts/${STABLE_ZIP_NAME}"
+          (cd release-artifacts && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256" && shasum -a 256 "${STABLE_ZIP_NAME}" > "${STABLE_ZIP_NAME}.sha256")
 
       - name: Upload macOS release artifact
         uses: actions/upload-artifact@v4

@@ -78,7 +78,11 @@ private func runSmokeTest() -> Int32 {
     bridge.setMuted(false)
     bridge.setGain(1.0)
 
-    // 4. Exercise startListening & graceful BlackHole handling
+    // 4. Exercise startListening (fixed port 50000 default + ephemeral fallback) & graceful BlackHole handling
+    guard DroidToMacBridge.defaultListeningPort == 50_000 else {
+        fputs("[DroidToMac Mic smoke-test] FAIL: Expected defaultListeningPort == 50000, got \(DroidToMacBridge.defaultListeningPort)\n", stderr)
+        return 5
+    }
     bridge.startListening(port: 0)
     if bridge.isBlackHoleMissing {
         print("[DroidToMac Mic smoke-test] BlackHole 2ch not installed — gracefully surfaced DROIDTOMAC_ERR_NO_BLACKHOLE without speaker fallback")
@@ -109,9 +113,12 @@ private func runSmokeTest() -> Int32 {
         let koTitle = koBundle.localizedString(forKey: "action.open_sound_settings", value: "", table: nil)
         let enPin = enBundle.localizedString(forKey: "pairing.code_title", value: "", table: nil)
         let koPin = koBundle.localizedString(forKey: "pairing.code_title", value: "", table: nil)
+        let enLocalNet = enBundle.localizedString(forKey: "local_network.open_settings", value: "", table: nil)
+        let koLocalNet = koBundle.localizedString(forKey: "local_network.open_settings", value: "", table: nil)
         guard enTitle == "Sound Settings", koTitle == "사운드 설정",
-              enPin == "Pairing Code", koPin == "연결 코드" else {
-            fputs("[DroidToMac Mic smoke-test] FAIL: Localization lookup mismatch (en='\(enTitle)'/'\(enPin)', ko='\(koTitle)'/'\(koPin)')\n", stderr)
+              enPin == "Pairing Code", koPin == "연결 코드",
+              enLocalNet == "Local Network Settings", koLocalNet == "로컬 네트워크 설정" else {
+            fputs("[DroidToMac Mic smoke-test] FAIL: Localization lookup mismatch (en='\(enTitle)'/'\(enPin)'/'\(enLocalNet)', ko='\(koTitle)'/'\(koPin)'/'\(koLocalNet)')\n", stderr)
             return 8
         }
         print("[DroidToMac Mic smoke-test] Localizations verified: en='\(enTitle)' / '\(enPin)', ko='\(koTitle)' / '\(koPin)'")
