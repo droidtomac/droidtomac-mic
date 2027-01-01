@@ -70,4 +70,26 @@ class MacSetupGuidePolicyTest {
             MacSetupGuidePolicy.MAC_SETUP_URL,
         )
     }
+
+    @Test
+    fun startTapOpensGuideOnlyWhenNoMacAndNoManualHost() {
+        assertTrue(
+            MacSetupGuidePolicy.shouldOpenGuideOnStartTap(
+                hasDiscoveredMac = false,
+                hasManualHost = false,
+            ),
+        )
+        assertFalse(
+            MacSetupGuidePolicy.shouldOpenGuideOnStartTap(
+                hasDiscoveredMac = true,
+                hasManualHost = false,
+            ),
+        )
+        assertFalse(
+            MacSetupGuidePolicy.shouldOpenGuideOnStartTap(
+                hasDiscoveredMac = false,
+                hasManualHost = true,
+            ),
+        )
+    }
 }

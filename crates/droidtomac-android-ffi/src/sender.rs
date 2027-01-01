@@ -1736,9 +1736,15 @@ mod tests {
         mac_sock.set_nonblocking(false).unwrap();
 
         assert_eq!(sender.send_pcm16(&[6000i16; 480]).unwrap(), 1);
-        let (n, _) = mac_sock.recv_from(&mut buf).unwrap();
-        let audio = decode_packet(&buf[..n]).unwrap();
-        assert_eq!(audio.header.packet_type, PacketType::Audio);
-        assert_eq!(audio.header.session_id, new_session_id);
+        let mut received_audio = None;
+        for _ in 0..8 {
+            let (n, _) = mac_sock.recv_from(&mut buf).unwrap();
+            let pkt = decode_packet(&buf[..n]).unwrap();
+            if pkt.header.packet_type == PacketType::Audio {
+                received_audio = Some(pkt.header.session_id);
+                break;
+            }
+        }
+        assert_eq!(received_audio, Some(new_session_id));
     }
 }

@@ -21,8 +21,8 @@
 "menu.quit_app" = "Quit DroidToMac Mic";
 
 "blackhole.missing.title" = "BlackHole 2ch Required";
-"blackhole.missing.description" = "Install BlackHole 2ch to route your phone as a Mac virtual microphone.";
-"blackhole.download" = "Download BlackHole";
+"blackhole.missing.description" = "Install the free BlackHole 2ch .pkg driver to route your phone as a Mac virtual microphone.";
+"blackhole.download" = "Download Installer (.pkg)";
 
 "common.copy" = "Copy";
 "common.copied" = "Copied";
@@ -47,6 +47,11 @@
 
 "discovery.ready" = "Bonjour ready";
 "discovery.starting" = "Starting Bonjour…";
+"discovery.blocked" = "Local Network blocked";
+
+"local_network.blocked.title" = "Local Network permission required";
+"local_network.blocked.detail" = "Allow DroidToMac Mic in System Settings > Privacy & Security > Local Network.";
+"local_network.open_settings" = "Local Network Settings";
 
 "telemetry.packets" = "Packets";
 "telemetry.packets_lost_fmt" = "%llu lost";

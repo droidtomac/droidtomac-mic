@@ -17,4 +17,13 @@ object MacSetupGuidePolicy {
         hasManualHost: Boolean,
         isStreamingOrConnecting: Boolean,
     ): Boolean = !isStreamingOrConnecting && !hasDiscoveredMac && !hasManualHost
+
+    /**
+     * When no Mac is discovered and no valid manual host is configured, tapping the primary
+     * bottom CTA opens the Mac Setup Guide instead of failing with an InvalidEndpoint error.
+     */
+    fun shouldOpenGuideOnStartTap(
+        hasDiscoveredMac: Boolean,
+        hasManualHost: Boolean,
+    ): Boolean = !hasDiscoveredMac && !hasManualHost
 }

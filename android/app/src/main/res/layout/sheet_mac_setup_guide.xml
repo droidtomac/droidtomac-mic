@@ -36,6 +36,15 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:paddingHorizontal="24dp"
+            android:text="@string/mac_setup_macos_only"
+            android:textColor="@color/ink_tertiary"
+            android:textSize="12.5sp" />
+
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"

@@ -40,6 +40,12 @@ struct MenuBarPopoverView: View {
             && !inputMonitor.isDefaultInputBlackHole
     }
 
+    private var shouldShowLocalNetworkWarning: Bool {
+        bridge.isRunning
+            && !bridge.bonjourPublished
+            && bridge.bonjourError != nil
+    }
+
     private var headlineText: String {
         if bridge.isBlackHoleMissing || bridge.stats.state == .error {
             return l10n.string("status.error")
@@ -99,6 +105,9 @@ struct MenuBarPopoverView: View {
             } else if let error = bridge.errorMessage, !error.isEmpty {
                 hairline
                 genericErrorSection(message: error)
+            } else if shouldShowLocalNetworkWarning {
+                hairline
+                localNetworkPermissionWarningSection
             } else if shouldShowInputSwitchCue {
                 defaultInputSwitchCueSection
             }
@@ -133,6 +142,7 @@ struct MenuBarPopoverView: View {
         .animation(nil, value: bridge.isBlackHoleMissing)
         .animation(nil, value: bridge.isNonBlackHoleSelected)
         .animation(nil, value: bridge.errorMessage)
+        .animation(nil, value: bridge.bonjourError)
         .animation(nil, value: bridge.isRunning)
         .animation(nil, value: shouldShowInputSwitchCue)
         // Pin content strictly to the top edge even during the transient layout
@@ -305,13 +315,39 @@ struct MenuBarPopoverView: View {
                 }
             }
 
+            HStack(spacing: 8) {
+                if let url = URL(string: "https://existential.audio/blackhole/") {
+                    Link(destination: url) {
+                        Text(l10n.string("blackhole.download"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(inkOnLight)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(inkPrimary, in: Capsule())
+                    }
+                    .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+                }
+
+                Button {
+                    bridge.retryBlackHoleAndStart()
+                } label: {
+                    Text(l10n.string("common.retry"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(inkPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(elevatedSurface, in: Capsule())
+                }
+                .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
+            }
+
             HStack(spacing: 6) {
                 Text("brew install blackhole-2ch")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(inkSecondary)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(inkTertiary)
                     .lineLimit(1)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
 
@@ -323,36 +359,44 @@ struct MenuBarPopoverView: View {
                     }
                 } label: {
                     Text(copiedBrewCommand ? l10n.string("common.copied") : l10n.string("common.copy"))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(inkPrimary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                         .background(elevatedSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(ObsidianPressButtonStyle(hoverShape: .roundedRect(6)))
             }
+        }
+    }
 
-            HStack(spacing: 8) {
+    private var localNetworkPermissionWarningSection: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(warningAmber)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(l10n.string("local_network.blocked.title"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(inkPrimary)
+                Text(l10n.string("local_network.blocked.detail"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button {
-                    bridge.retryBlackHoleAndStart()
+                    openLocalNetworkSettings()
                 } label: {
-                    Text(l10n.string("common.retry"))
-                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(l10n.string("local_network.open_settings"))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(inkOnLight)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(inkPrimary, in: Capsule())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(warningAmber, in: Capsule())
                 }
                 .buttonStyle(ObsidianPressButtonStyle(hoverShape: .capsule))
-
-                if let url = URL(string: "https://existential.audio/blackhole/") {
-                    Link(l10n.string("blackhole.download"), destination: url)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(inkSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                }
             }
+            Spacer(minLength: 0)
         }
     }
 
@@ -659,11 +703,21 @@ struct MenuBarPopoverView: View {
                     if bridge.isRunning {
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(bridge.bonjourPublished ? Color(red: 0x2D / 255.0, green: 0xD4 / 255.0, blue: 0xBF / 255.0) : warningAmber)
+                                .fill(
+                                    bridge.bonjourPublished
+                                        ? Color(red: 0x2D / 255.0, green: 0xD4 / 255.0, blue: 0xBF / 255.0)
+                                        : (bridge.bonjourError != nil ? errorCoral : warningAmber)
+                                )
                                 .frame(width: 5, height: 5)
-                            Text(bridge.bonjourPublished ? l10n.string("discovery.ready") : l10n.string("discovery.starting"))
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(inkTertiary)
+                            Text(
+                                bridge.bonjourPublished
+                                    ? l10n.string("discovery.ready")
+                                    : (bridge.bonjourError != nil
+                                        ? l10n.string("discovery.blocked")
+                                        : l10n.string("discovery.starting"))
+                            )
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(bridge.bonjourError != nil ? warningAmber : inkTertiary)
                         }
                     }
                 }
@@ -948,6 +1002,17 @@ struct MenuBarPopoverView: View {
     private func openMacSoundSettings() {
         let primary = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")
         let fallback = URL(string: "x-apple.systempreferences:com.apple.preference.sound")
+        if let primary, NSWorkspace.shared.open(primary) {
+            return
+        }
+        if let fallback {
+            NSWorkspace.shared.open(fallback)
+        }
+    }
+
+    private func openLocalNetworkSettings() {
+        let primary = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")
+        let fallback = URL(string: "x-apple.systempreferences:com.apple.preference.security")
         if let primary, NSWorkspace.shared.open(primary) {
             return
         }

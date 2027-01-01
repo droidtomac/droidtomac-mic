@@ -17,7 +17,7 @@ DroidToMac Mic
 **Length:** 78 / 80 characters
 
 ```text
-Use Android as a wireless Mac mic over Wi-Fi. Requires free Mac companion app.
+Use Android as a wireless Mac mic over Wi-Fi. Requires Mac companion app.
 ```
 
 ---
@@ -27,13 +27,13 @@ Use Android as a wireless Mac mic over Wi-Fi. Requires free Mac companion app.
 ```text
 Turn your Android phone into a low-latency wireless studio microphone for your Mac over local Wi-Fi — no USB cable, no account, and no cloud servers.
 
-IMPORTANT: Requires the free macOS companion app (Intel & Apple Silicon Universal) and BlackHole 2ch on your Mac. The Android app includes a 1-tap "Send link to Mac" setup guide so you can finish setup in under 2 minutes.
+IMPORTANT: Requires the macOS 13+ companion app (Intel & Apple Silicon Universal) and BlackHole 2ch on your Mac. The Android app includes a 1-tap "Send link to Mac" setup guide so you can finish setup in under 2 minutes.
 
 --- 3-STEP MAC SETUP ---
 1. Install BlackHole 2ch on your Mac
-   Run `brew install blackhole-2ch` or download the official free installer at existential.audio/blackhole.
+   Download the official .pkg installer at existential.audio/blackhole (download link sent by email), or run `brew install blackhole-2ch`.
 2. Run DroidToMac Mic on your Mac
-   Download the free Universal macOS app (Intel & Apple Silicon) from droidtomac.github.io/droidtomac-mic.
+   Download the Universal macOS app (Intel & Apple Silicon) from droidtomac.github.io/droidtomac-mic.
 3. Connect with a 4-digit PIN on the same Wi-Fi
    Open both apps on the same Wi-Fi network, enter the one-time 4-digit PIN shown on your Mac, and select "BlackHole 2ch" as your Mac sound input (Zoom, Google Meet, Discord, OBS, Teams, QuickTime, etc.).
 
@@ -47,7 +47,7 @@ IMPORTANT: Requires the free macOS companion app (Intel & Apple Silicon Universa
 
 --- REQUIREMENTS ---
 • Android 8.0 (API 26) or newer (arm64-v8a)
-• macOS 12 or newer (Intel & Apple Silicon Universal companion app)
+• macOS 13.0 or newer (macOS only; Windows not supported · Intel & Apple Silicon Universal companion app)
 • BlackHole 2ch virtual audio driver on Mac
 • Both devices connected to the same Wi-Fi network (or reachable LAN IP)
 

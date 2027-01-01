@@ -10,6 +10,7 @@ final class SystemAudioInputMonitor: ObservableObject {
     @Published private(set) var currentDefaultInputName: String = ""
     @Published private(set) var isDefaultInputBlackHole: Bool = false
     @Published private(set) var blackHoleInputDeviceID: AudioDeviceID?
+    private(set) var previousDefaultInputDeviceID: AudioDeviceID?
 
     private final class ListenerRegistration {
         private let queue = DispatchQueue(label: "com.droidtomac.mic.coreaudio-input-monitor")
@@ -120,6 +121,14 @@ final class SystemAudioInputMonitor: ObservableObject {
             return false
         }
 
+        // Remember the user's original non-BlackHole input device so we can restore it on quit.
+        if previousDefaultInputDeviceID == nil,
+           !isDefaultInputBlackHole,
+           let currentID = Self.defaultInputDeviceID(),
+           currentID != deviceID {
+            previousDefaultInputDeviceID = currentID
+        }
+
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -135,6 +144,42 @@ final class SystemAudioInputMonitor: ObservableObject {
             &deviceID
         )
 
+        refresh()
+        return status == noErr
+    }
+
+    /// Restores the previously active non-BlackHole default input device on app termination,
+    /// only if macOS is still set to BlackHole and the original device is still connected.
+    @discardableResult
+    func restorePreviousDefaultInputIfNeeded() -> Bool {
+        guard var restoreID = previousDefaultInputDeviceID else {
+            return false
+        }
+        previousDefaultInputDeviceID = nil
+        refresh()
+
+        guard isDefaultInputBlackHole else {
+            return false
+        }
+        let allIDs = Self.allAudioDeviceIDs()
+        guard allIDs.contains(restoreID), Self.hasInputStreams(deviceID: restoreID) else {
+            return false
+        }
+
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioObjectSetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            size,
+            &restoreID
+        )
         refresh()
         return status == noErr
     }

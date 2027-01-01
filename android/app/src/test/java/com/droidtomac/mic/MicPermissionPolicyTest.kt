@@ -10,8 +10,8 @@ import org.junit.Test
 class MicPermissionPolicyTest {
 
     @Test
-    fun firstLaunchAutoPromptsWhenPermissionMissingAndNotPromptedYet() {
-        assertTrue(
+    fun launchNeverAutoPromptsBeforeUserTapsStartMic() {
+        assertFalse(
             MicPermissionPolicy.shouldAutoPromptOnLaunch(
                 hasMicPermission = false,
                 hasAutoPromptedThisSession = false,

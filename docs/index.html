@@ -322,6 +322,71 @@
       text-underline-offset: 3px;
     }
 
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 12px;
+      min-height: 40px;
+      padding: 0 16px;
+      border-radius: 999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--hairline-strong);
+      color: var(--ink-primary);
+      font-size: 13px;
+      font-weight: 600;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .btn-secondary:hover {
+      background: var(--ink-primary);
+      color: var(--ink-on-light);
+      border-color: var(--ink-primary);
+    }
+
+    .step-note {
+      margin: 8px 0 0;
+      font-size: 12.5px;
+      color: var(--ink-tertiary);
+    }
+
+    details.alt-option {
+      margin-top: 12px;
+      border-top: 1px solid var(--hairline);
+      padding-top: 10px;
+    }
+
+    details.alt-option summary {
+      cursor: pointer;
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-tertiary);
+      user-select: none;
+    }
+
+    details.alt-option summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.alt-option summary::before {
+      content: "▸";
+      font-size: 11px;
+      transition: transform 140ms ease;
+    }
+
+    details.alt-option[open] summary::before {
+      transform: rotate(90deg);
+    }
+
+    details.alt-option summary:hover {
+      color: var(--ink-secondary);
+    }
+
     .inline-code {
       font-family: var(--font-mono);
       font-size: 0.9em;
@@ -441,14 +506,14 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn-primary" href="https://github.com/droidtomac/droidtomac-mic/releases/latest" rel="noopener noreferrer">
+          <a class="btn-primary" href="https://github.com/droidtomac/droidtomac-mic/releases/latest/download/DroidToMac-Mic-v0.1.0-macOS-Universal.zip" rel="noopener noreferrer">
             <span data-i18n="en">Download for macOS (Intel &amp; Apple Silicon Universal)</span>
             <span data-i18n="ko">macOS용 다운로드 (Intel · Apple Silicon 공용)</span>
           </a>
         </div>
 
-        <p class="hero-meta" data-i18n="en">macOS 12+ · Universal Binary (x86_64 &amp; arm64) · Free · 100% Local LAN</p>
-        <p class="hero-meta" data-i18n="ko">macOS 12 이상 · 공용 바이너리 (x86_64 · arm64) · 무료 · 100% 로컬 네트워크</p>
+        <p class="hero-meta" data-i18n="en">macOS 13.0+ only (Windows not supported) · Universal Binary (x86_64 &amp; arm64) · Free · 100% Local LAN</p>
+        <p class="hero-meta" data-i18n="ko">macOS 13.0 이상 전용 (Windows 미지원) · 공용 바이너리 (x86_64 · arm64) · 무료 · 100% 로컬 네트워크</p>
       </section>
 
       <section class="steps-section" aria-label="Setup steps">
@@ -464,24 +529,33 @@
               <h2 class="step-title" data-i18n="ko">BlackHole 2ch 설치</h2>
 
               <p class="step-desc" data-i18n="en">
-                BlackHole 2ch is a free virtual audio driver that routes DroidToMac Mic into macOS apps like Zoom, Meet, Discord, and OBS.
+                Download and run the free official <span class="inline-code">.pkg</span> installer from Existential Audio to route DroidToMac Mic into Zoom, Meet, Discord, and OBS.
               </p>
               <p class="step-desc" data-i18n="ko">
-                BlackHole 2ch는 DroidToMac Mic 오디오를 Zoom, Google Meet, Discord, OBS 등 macOS 앱의 마이크로 연결해 주는 무료 가상 오디오 드라이버입니다.
+                Existential Audio 공식 사이트에서 무료 <span class="inline-code">.pkg</span> 설치 파일을 받아 실행하세요. Zoom, Google Meet, Discord, OBS 등 macOS 앱의 마이크로 연결됩니다.
               </p>
 
-              <div class="code-row">
-                <code>brew install blackhole-2ch</code>
-                <button type="button" class="copy-btn" data-copy="brew install blackhole-2ch">
-                  <span data-i18n="en">Copy</span>
-                  <span data-i18n="ko">복사</span>
-                </button>
-              </div>
-
-              <a class="inline-link" href="https://existential.audio/blackhole/" target="_blank" rel="noopener noreferrer">
-                <span data-i18n="en">Or download the official installer at existential.audio/blackhole ↗</span>
-                <span data-i18n="ko">또는 공식 설치 파일 다운로드 (existential.audio/blackhole) ↗</span>
+              <a class="btn-secondary" href="https://existential.audio/blackhole/" target="_blank" rel="noopener noreferrer">
+                <span data-i18n="en">Download BlackHole 2ch (.pkg) ↗</span>
+                <span data-i18n="ko">BlackHole 2ch 공식 설치 파일 받기 (.pkg) ↗</span>
               </a>
+
+              <p class="step-note" data-i18n="en">Enter your email on existential.audio/blackhole to receive the free .pkg download link.</p>
+              <p class="step-note" data-i18n="ko">existential.audio/blackhole에서 이메일을 입력하면 무료 .pkg 다운로드 링크가 메일로 전송됩니다.</p>
+
+              <details class="alt-option">
+                <summary>
+                  <span data-i18n="en">Developer option: Install with Homebrew</span>
+                  <span data-i18n="ko">개발자용 옵션: Homebrew로 설치</span>
+                </summary>
+                <div class="code-row">
+                  <code>brew install blackhole-2ch</code>
+                  <button type="button" class="copy-btn" data-copy="brew install blackhole-2ch">
+                    <span data-i18n="en">Copy</span>
+                    <span data-i18n="ko">복사</span>
+                  </button>
+                </div>
+              </details>
             </div>
           </li>
 
@@ -493,19 +567,25 @@
               <h2 class="step-title" data-i18n="ko">DroidToMac Mic.app 다운로드 후 /Applications/로 이동</h2>
 
               <p class="step-desc" data-i18n="en">
-                Unzip the downloaded archive, drag <span class="inline-code">DroidToMac Mic.app</span> into <span class="inline-code">/Applications/</span>, and clear the macOS Gatekeeper quarantine flag once before launching:
+                Unzip the downloaded archive, drag <span class="inline-code">DroidToMac Mic.app</span> into <span class="inline-code">/Applications/</span>, and open it. If macOS blocks the first launch, open <strong>System Settings &gt; Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.
               </p>
               <p class="step-desc" data-i18n="ko">
-                다운로드한 압축 파일을 풀고 <span class="inline-code">DroidToMac Mic.app</span>을 <span class="inline-code">/Applications/</span> 폴더로 옮긴 뒤, 최초 실행 전 터미널에서 아래 한 줄을 실행하세요:
+                다운로드한 압축 파일을 풀고 <span class="inline-code">DroidToMac Mic.app</span>을 <span class="inline-code">/Applications/</span> 폴더로 옮긴 뒤 실행하세요. 처음 실행 시 macOS 보안 경고가 뜨면 <strong>시스템 설정 &gt; 개인정보 보호 및 보안</strong>에서 <strong>그래도 열기</strong>를 누르세요.
               </p>
 
-              <div class="code-row">
-                <code>xattr -cr "/Applications/DroidToMac Mic.app"</code>
-                <button type="button" class="copy-btn" data-copy='xattr -cr "/Applications/DroidToMac Mic.app"'>
-                  <span data-i18n="en">Copy</span>
-                  <span data-i18n="ko">복사</span>
-                </button>
-              </div>
+              <details class="alt-option">
+                <summary>
+                  <span data-i18n="en">Terminal option: Clear quarantine with xattr</span>
+                  <span data-i18n="ko">터미널 옵션: xattr 명령으로 차단 해제</span>
+                </summary>
+                <div class="code-row">
+                  <code>xattr -cr "/Applications/DroidToMac Mic.app"</code>
+                  <button type="button" class="copy-btn" data-copy='xattr -cr "/Applications/DroidToMac Mic.app"'>
+                    <span data-i18n="en">Copy</span>
+                    <span data-i18n="ko">복사</span>
+                  </button>
+                </div>
+              </details>
             </div>
           </li>
 
